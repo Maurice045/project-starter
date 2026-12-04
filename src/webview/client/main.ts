@@ -1,0 +1,419 @@
+import type { HostToWebview, ProgressStepId } from "../../protocol.js";
+import { renderForm, selectedProject } from "./renderForm.js";
+import { stepReason, wizardScreens } from "./wizardSteps.js";
+import { renderProgress } from "./renderProgress.js";
+import {
+  applyPreset,
+  applyResourceField,
+  resourcePayload,
+  syncResourceDefaults,
+} from "./formLogic.js";
+import {
+  createSession,
+  emptyForm,
+  emptySteps,
+  type FormState,
+  type WizardSession,
+} from "./session.js";
+
+interface VsCodeApi {
+  postMessage(message: unknown): void;
+  getState(): unknown;
+  setState(state: unknown): void;
+}
+
+declare function acquireVsCodeApi(): VsCodeApi;
+
+const vscode = acquireVsCodeApi();
+const app = document.querySelector("#app");
+if (!app) {
+  throw new Error("Wizard root is missing.");
+}
+
+const session = createSession(readSavedForm());
+const root = app;
+
+window.addEventListener("message", (event: MessageEvent<HostToWebview>) => {
+  applyHostMessage(event.data);
+  paint();
+});
+
+root.addEventListener("submit", (event) => {
+  event.preventDefault();
+});
+
+root.addEventListener("click", (event) => {
+  const action = event.target instanceof Element ? event.target.closest("[data-action]") : null;
+  if (!(action instanceof HTMLElement)) {
+    return;
+  }
+  handleAction(action.dataset.action ?? "");
+});
+
+root.addEventListener("input", (event) => {
+  updateFromControl(event.target);
+  paint();
+});
+
+root.addEventListener("change", (event) => {
+  updateFromControl(event.target);
+  paint();
+});
+
+paint();
+vscode.postMessage({ type: "ready" });
+
+function paint(): void {
+  const screens = wizardScreens(session);
+  if (session.screenIndex >= screens.length) {
+    session.screenIndex = Math.max(0, screens.length - 1);
+  }
+  session.blockReason = stepReason(session, screens[session.screenIndex] ?? "project");
+  const active = document.activeElement;
+  const focusId = active instanceof HTMLElement ? active.id : "";
+  const selection = active instanceof HTMLInputElement ? active.selectionStart : null;
+  root.replaceChildren(session.phase === "form" ? renderForm(session) : renderProgress(session));
+  vscode.setState({ form: session.form });
+  restoreFocus(focusId, selection);
+}
+
+function handleAction(action: string): void {
+  if (action === "pickFolder") {
+    vscode.postMessage({ type: "pickFolder" });
+    return;
+  }
+  if (action === "refreshAppwrite") {
+    vscode.postMessage({ type: "refreshAppwrite" });
+    return;
+  }
+  if (action === "refreshGithub") {
+    vscode.postMessage({ type: "refreshGithub" });
+    return;
+  }
+  if (action === "next") {
+    moveStep(1);
+    return;
+  }
+  if (action === "previous") {
+    moveStep(-1);
+    return;
+  }
+  if (action === "create") {
+    startCreate();
+    return;
+  }
+  if (action === "cancel") {
+    vscode.postMessage({ type: "cancel" });
+    return;
+  }
+  if (action === "back") {
+    session.phase = "form";
+    session.error = "";
+    paint();
+  }
+}
+
+function moveStep(direction: number): void {
+  const screens = wizardScreens(session);
+  const nextIndex = session.screenIndex + direction;
+  if (direction > 0 && session.blockReason) {
+    return;
+  }
+  if (nextIndex < 0 || nextIndex >= screens.length) {
+    return;
+  }
+  session.screenIndex = nextIndex;
+  paint();
+}
+
+function startCreate(): void {
+  if (session.blockReason) {
+    return;
+  }
+  session.phase = "running";
+  session.error = "";
+  session.projectPath = "";
+  session.steps = emptySteps();
+  paint();
+  vscode.postMessage({ type: "create", payload: createPayload(session) });
+}
+
+function updateFromControl(target: EventTarget | null): void {
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) {
+    return;
+  }
+  if (target.dataset.action === "pickRepo" && target instanceof HTMLSelectElement) {
+    session.form.remoteUrl = target.value;
+    syncResourceDefaults(session);
+    return;
+  }
+  const fieldName = target.dataset.field;
+  if (!fieldName) {
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.type === "radio") {
+    assignMode(fieldName, target.value);
+    return;
+  }
+  assignText(fieldName, target.value);
+}
+
+function assignMode(fieldName: string, value: string): void {
+  if (fieldName === "useAppwrite") {
+    session.form.useAppwrite = value === "yes";
+  }
+  if (fieldName === "useGit") {
+    session.form.useGit = value === "yes";
+  }
+  if (fieldName === "pushResources") {
+    session.form.pushResources = value === "yes";
+  }
+  if (fieldName === "siteEnabled") {
+    session.form.siteEnabled = value === "yes";
+  }
+  if (fieldName === "functionEnabled") {
+    session.form.functionEnabled = value === "yes";
+  }
+  if (fieldName === "siteMethod" && (value === "template" || value === "empty" || value === "git")) {
+    session.form.siteMethod = value;
+  }
+  if (fieldName === "functionMethod" && (value === "template" || value === "empty" || value === "git")) {
+    session.form.functionMethod = value;
+  }
+  if (fieldName === "appwriteMode" && (value === "new" || value === "existing")) {
+    session.form.appwriteMode = value;
+  }
+  if (fieldName === "gitMode" && (value === "new" || value === "clone")) {
+    session.form.gitMode = value;
+    syncResourceDefaults(session);
+  }
+}
+
+function assignText(fieldName: string, value: string): void {
+  if (fieldName === "rootFolder") {
+    session.form.rootFolder = value;
+    scheduleValidation();
+    return;
+  }
+  if (fieldName === "projectName") {
+    session.form.projectName = value.trim();
+    if (!session.form.repoNameTouched) {
+      session.form.repoName = session.form.projectName;
+    }
+    syncResourceDefaults(session);
+    scheduleValidation();
+    return;
+  }
+  if (applyResourceField(session, fieldName, value)) {
+    return;
+  }
+  if (fieldName === "organizationId") {
+    session.form.organizationId = value;
+    return;
+  }
+  if (fieldName === "existingProjectId") {
+    session.form.existingProjectId = value;
+    return;
+  }
+  if (fieldName === "gitOwner") {
+    session.form.gitOwner = value;
+    syncResourceDefaults(session);
+    return;
+  }
+  if (fieldName === "repoName") {
+    session.form.repoName = value.trim();
+    session.form.repoNameTouched = true;
+    syncResourceDefaults(session);
+    return;
+  }
+  if (fieldName === "visibility" && (value === "public" || value === "private")) {
+    session.form.visibility = value;
+    return;
+  }
+  if (fieldName === "remoteUrl") {
+    session.form.remoteUrl = value.trim();
+    syncResourceDefaults(session);
+  }
+}
+
+function applyHostMessage(message: HostToWebview | undefined): void {
+  if (!message || typeof message !== "object") {
+    return;
+  }
+  if (message.type === "init") {
+    session.catalog = message.payload.catalog;
+    session.appwrite = message.payload.appwrite;
+    session.github = message.payload.github;
+    applyPreset(session, message.payload.preset);
+    if (!session.form.rootFolder) {
+      session.form.rootFolder = message.payload.lastRootFolder;
+    }
+    ensureDefaults();
+    session.phase = "form";
+    scheduleValidation();
+    return;
+  }
+  if (message.type === "folderPicked") {
+    session.form.rootFolder = message.path;
+    scheduleValidation();
+    return;
+  }
+  if (message.type === "validation") {
+    session.validation = message.payload;
+    return;
+  }
+  if (message.type === "appwrite") {
+    session.appwrite = message.payload;
+    ensureDefaults();
+    return;
+  }
+  if (message.type === "catalog") {
+    session.catalog = message.payload;
+    ensureDefaults();
+    return;
+  }
+  if (message.type === "preset") {
+    applyPreset(session, message.preset);
+    ensureDefaults();
+    scheduleValidation();
+    return;
+  }
+  if (message.type === "github") {
+    session.github = message.payload;
+    ensureDefaults();
+    return;
+  }
+  if (message.type === "progress") {
+    const step: ProgressStepId = message.payload.step;
+    session.steps[step] = { status: message.payload.status, message: message.payload.message };
+    session.phase = "running";
+    return;
+  }
+  if (message.type === "completed") {
+    session.phase = "done";
+    session.projectPath = message.projectPath;
+    session.error = "";
+    return;
+  }
+  if (message.type === "failed") {
+    session.phase = "failed";
+    session.error = message.message;
+    if (message.step) {
+      session.steps[message.step] = { status: "error", message: message.message };
+    }
+  }
+}
+
+function ensureDefaults(): void {
+  syncResourceDefaults(session);
+  if (!session.form.organizationId && session.appwrite.organizations[0]) {
+    session.form.organizationId = session.appwrite.organizations[0].id;
+  }
+  if (!session.form.gitOwner) {
+    const user = session.github.accounts.find((account) => account.kind === "user");
+    session.form.gitOwner = user?.login ?? session.github.accounts[0]?.login ?? "";
+  }
+  if (!session.form.repoName) {
+    session.form.repoName = session.form.projectName;
+  }
+}
+
+let validationTimer = 0;
+function scheduleValidation(): void {
+  window.clearTimeout(validationTimer);
+  validationTimer = window.setTimeout(() => {
+    vscode.postMessage({
+      type: "validateName",
+      rootFolder: session.form.rootFolder,
+      projectName: session.form.projectName,
+      intent: session.form.intent,
+    });
+  }, 200);
+}
+
+function createPayload(state: WizardSession) {
+  const project = selectedProject(state);
+  const useAppwrite = state.form.intent === "add" || state.form.useAppwrite;
+  return {
+    intent: state.form.intent,
+    useAppwrite,
+    useGit: state.form.intent === "create" && state.form.useGit,
+    rootFolder: state.form.rootFolder.trim(),
+    projectName: state.form.projectName.trim(),
+    scaffold: {
+      site: resourcePayload(state, "site"),
+      function: resourcePayload(state, "function"),
+    },
+    appwrite: !useAppwrite
+      ? { mode: "skip" as const }
+      : state.form.appwriteMode === "new"
+        ? {
+            mode: "new" as const,
+            organizationId: state.form.organizationId,
+            name: state.form.appwriteProjectName.trim(),
+            id: state.form.appwriteProjectId.trim(),
+          }
+        : {
+            mode: "existing" as const,
+            projectId: state.form.existingProjectId,
+            endpoint: projectEndpoint(state),
+            organizationId: project?.organizationId || state.presetOrganizationId,
+          },
+    push: state.form.pushResources,
+    git: state.form.intent !== "create" || !state.form.useGit
+      ? { mode: "none" as const }
+      : state.form.gitMode === "clone"
+        ? { mode: "clone" as const, remoteUrl: state.form.remoteUrl.trim() }
+        : {
+            mode: "new" as const,
+            owner: state.form.gitOwner,
+            repoName: state.form.repoName,
+            visibility: state.form.visibility,
+          },
+  };
+}
+
+function projectEndpoint(state: WizardSession): string {
+  return selectedProject(state)?.endpoint || state.presetEndpoint || state.appwrite.endpoint;
+}
+
+function readSavedForm(): FormState {
+  const base = emptyForm();
+  const saved = vscode.getState();
+  if (!saved || typeof saved !== "object" || !("form" in saved)) {
+    return base;
+  }
+  const form = (saved as { form?: Partial<FormState> }).form;
+  if (!form) {
+    return base;
+  }
+  return {
+    ...base,
+    ...form,
+    intent: form.intent === "add" ? "add" : "create",
+    addKind: form.addKind === "function" ? "function" : "site",
+    useAppwrite: form.useAppwrite !== false,
+    useGit: form.useGit !== false,
+    pushResources: form.pushResources === true,
+    siteEnabled: form.siteEnabled === true,
+    functionEnabled: form.functionEnabled === true,
+    siteMethod: form.siteMethod === "empty" || form.siteMethod === "git" ? form.siteMethod : "template",
+    functionMethod: form.functionMethod === "empty" || form.functionMethod === "git" ? form.functionMethod : "template",
+    appwriteMode: form.appwriteMode === "existing" ? "existing" : "new",
+    gitMode: form.gitMode === "clone" ? "clone" : "new",
+    visibility: form.visibility === "public" ? "public" : "private",
+  };
+}
+
+function restoreFocus(focusId: string, selection: number | null): void {
+  if (!focusId) {
+    return;
+  }
+  const next = document.getElementById(focusId);
+  if (next instanceof HTMLElement) {
+    next.focus();
+  }
+  if (next instanceof HTMLInputElement && selection !== null) {
+    next.setSelectionRange(selection, selection);
+  }
+}

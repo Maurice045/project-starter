@@ -1,0 +1,237 @@
+export const LAST_ROOT_STATE_KEY = "cursorProjectCreator.lastRootFolder";
+
+export const PROGRESS_STEPS = [
+  { id: "prepare", label: "Prepare the project folder" },
+  { id: "appwrite", label: "Configure the Appwrite project" },
+  { id: "template", label: "Configure the site and function" },
+  { id: "env", label: "Write environment variables" },
+  { id: "git", label: "Create the Git repository" },
+  { id: "push", label: "Push resources" },
+  { id: "open", label: "Open the project" },
+] as const;
+
+export type ProgressStepId = (typeof PROGRESS_STEPS)[number]["id"];
+
+export type ProgressStatus = "pending" | "active" | "done" | "error";
+
+export interface ProgressUpdate {
+  step: ProgressStepId;
+  status: Exclude<ProgressStatus, "pending">;
+  message: string;
+}
+
+export interface TemplateVariable {
+  name: string;
+  value: string;
+  required: boolean;
+}
+
+export interface AppwritePlatform {
+  key: string;
+  name: string;
+}
+
+export interface SiteTemplateFramework {
+  key: string;
+  name: string;
+  installCommand: string;
+  buildCommand: string;
+  outputDirectory: string;
+  providerRootDirectory: string;
+  buildRuntime: string;
+  adapter: string;
+  fallbackFile: string;
+}
+
+export interface SiteTemplateOption {
+  key: string;
+  name: string;
+  tagline: string;
+  starter: boolean;
+  frameworks: SiteTemplateFramework[];
+  providerOwner: string;
+  providerRepositoryId: string;
+  providerVersion: string;
+  variables: TemplateVariable[];
+}
+
+export interface FunctionRuntimeOption {
+  name: string;
+  commands: string;
+  entrypoint: string;
+  providerRootDirectory: string;
+}
+
+export interface FunctionTemplateOption {
+  id: string;
+  name: string;
+  tagline: string;
+  starter: boolean;
+  timeout: number;
+  permissions: string[];
+  providerOwner: string;
+  providerRepositoryId: string;
+  providerVersion: string;
+  runtimes: FunctionRuntimeOption[];
+  variables: TemplateVariable[];
+}
+
+export interface TemplateCatalog {
+  frameworks: AppwritePlatform[];
+  siteTemplates: SiteTemplateOption[];
+  functionTemplates: FunctionTemplateOption[];
+  message: string;
+}
+
+export type ResourceSetup = "skip" | "template" | "empty" | "git";
+
+export interface ResourceSelection {
+  setup: ResourceSetup;
+  name: string;
+  id: string;
+  templateKey: string;
+  platformKey: string;
+  runtime: string;
+  repository: string;
+  branch: string;
+  root: string;
+  entrypoint: string;
+  command: string;
+}
+
+export interface ScaffoldSelection {
+  site: ResourceSelection;
+  function: ResourceSelection;
+}
+
+export type WizardScreenName = "project" | "appwrite" | "site" | "function" | "git" | "push";
+
+export interface WizardPreset {
+  intent: "create" | "add";
+  addKind: "site" | "function";
+  rootFolder: string;
+  projectName: string;
+  projectId: string;
+  endpoint: string;
+  organizationId: string;
+}
+
+export interface AppwriteProjectSummary {
+  id: string;
+  name: string;
+  organizationId: string;
+  organizationName: string;
+  endpoint: string;
+  region: string;
+}
+
+export interface AppwriteOrganization {
+  id: string;
+  name: string;
+}
+
+export interface AppwriteSnapshot {
+  installed: boolean;
+  loggedIn: boolean;
+  endpoint: string;
+  accountName: string;
+  message: string;
+  organizations: AppwriteOrganization[];
+  projects: AppwriteProjectSummary[];
+}
+
+export interface GithubAccount {
+  login: string;
+  kind: "user" | "org";
+}
+
+export interface GithubRepository {
+  nameWithOwner: string;
+  sshUrl: string;
+  url: string;
+}
+
+export interface GithubSnapshot {
+  installed: boolean;
+  loggedIn: boolean;
+  message: string;
+  accounts: GithubAccount[];
+  repos: GithubRepository[];
+}
+
+export interface InitPayload {
+  lastRootFolder: string;
+  catalog: TemplateCatalog;
+  appwrite: AppwriteSnapshot;
+  github: GithubSnapshot;
+  preset?: WizardPreset | undefined;
+}
+
+export type NameValidationCode =
+  | "ok"
+  | "empty"
+  | "format"
+  | "length"
+  | "exists"
+  | "root-missing";
+
+export interface NameValidation {
+  code: NameValidationCode;
+  message: string;
+  projectPath: string;
+}
+
+export type AppwriteSelection =
+  | { mode: "skip" }
+  | { mode: "new"; organizationId: string; name: string; id: string }
+  | {
+      mode: "existing";
+      projectId: string;
+      endpoint: string;
+      organizationId: string;
+    };
+
+export type GitSelection =
+  | { mode: "new"; owner: string; repoName: string; visibility: "public" | "private" }
+  | { mode: "clone"; remoteUrl: string }
+  | { mode: "none" };
+
+export interface CreateProjectRequest {
+  intent: "create" | "add";
+  rootFolder: string;
+  projectName: string;
+  scaffold: ScaffoldSelection;
+  appwrite: AppwriteSelection;
+  git: GitSelection;
+  push: boolean;
+}
+
+export type HostToWebview =
+  | { type: "init"; payload: InitPayload }
+  | { type: "folderPicked"; path: string }
+  | { type: "validation"; payload: NameValidation }
+  | { type: "appwrite"; payload: AppwriteSnapshot }
+  | { type: "catalog"; payload: TemplateCatalog }
+  | { type: "preset"; preset: WizardPreset }
+  | { type: "github"; payload: GithubSnapshot }
+  | { type: "progress"; payload: ProgressUpdate }
+  | { type: "completed"; projectPath: string }
+  | { type: "failed"; message: string; step?: ProgressStepId };
+
+export type WebviewToHost =
+  | { type: "ready" }
+  | { type: "pickFolder" }
+  | { type: "validateName"; rootFolder: string; projectName: string; intent: "create" | "add" }
+  | { type: "refreshAppwrite" }
+  | { type: "refreshGithub" }
+  | { type: "create"; payload: CreateProjectRequest }
+  | { type: "cancel" };
+
+export const NAME_MESSAGES: Record<NameValidationCode, string> = {
+  ok: "The target folder is available.",
+  empty: "Enter a project name.",
+  format: "Use a slug: lowercase letters, numbers, and hyphens.",
+  length: "Use at most 36 characters.",
+  exists: "The target folder already exists.",
+  "root-missing": "The parent folder does not exist.",
+};

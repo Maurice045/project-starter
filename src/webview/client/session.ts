@@ -1,0 +1,215 @@
+import {
+  PROGRESS_STEPS,
+  type AppwriteSnapshot,
+  type GithubSnapshot,
+  type NameValidation,
+  type ProgressStatus,
+  type ProgressStepId,
+  type ResourceSetup,
+  type TemplateCatalog,
+  type WizardPreset,
+} from "../../protocol.js";
+
+export type AppwriteMode = "new" | "existing";
+export type GitMode = "new" | "clone";
+export type Visibility = "public" | "private";
+export type WizardPhase = "loading" | "form" | "running" | "done" | "failed";
+
+export interface FormState {
+  rootFolder: string;
+  projectName: string;
+  intent: "create" | "add";
+  addKind: "site" | "function";
+  useAppwrite: boolean;
+  appwriteProjectName: string;
+  appwriteProjectId: string;
+  appwriteNameTouched: boolean;
+  appwriteIdTouched: boolean;
+  useGit: boolean;
+  pushResources: boolean;
+  siteEnabled: boolean;
+  siteMethod: "template" | "empty" | "git";
+  functionEnabled: boolean;
+  functionMethod: "template" | "empty" | "git";
+  siteSetup: ResourceSetup;
+  siteName: string;
+  siteId: string;
+  siteNameTouched: boolean;
+  siteIdTouched: boolean;
+  siteTemplateKey: string;
+  sitePlatformKey: string;
+  siteRoot: string;
+  siteEntrypoint: string;
+  siteRepository: string;
+  siteRepositoryTouched: boolean;
+  siteBranch: string;
+  siteCommand: string;
+  siteRootTouched: boolean;
+  functionSetup: ResourceSetup;
+  functionName: string;
+  functionId: string;
+  functionNameTouched: boolean;
+  functionIdTouched: boolean;
+  functionTemplateKey: string;
+  functionFramework: string;
+  functionRuntime: string;
+  functionRoot: string;
+  functionEntrypoint: string;
+  functionRepository: string;
+  functionRepositoryTouched: boolean;
+  functionBranch: string;
+  functionCommand: string;
+  functionRootTouched: boolean;
+  appwriteMode: AppwriteMode;
+  organizationId: string;
+  existingProjectId: string;
+  gitMode: GitMode;
+  gitOwner: string;
+  repoName: string;
+  repoNameTouched: boolean;
+  visibility: Visibility;
+  remoteUrl: string;
+}
+
+export interface StepState {
+  status: ProgressStatus;
+  message: string;
+}
+
+export interface WizardSession {
+  phase: WizardPhase;
+  form: FormState;
+  catalog: TemplateCatalog;
+  appwrite: AppwriteSnapshot;
+  github: GithubSnapshot;
+  validation: NameValidation | null;
+  steps: Record<ProgressStepId, StepState>;
+  error: string;
+  projectPath: string;
+  blockReason: string;
+  presetEndpoint: string;
+  presetOrganizationId: string;
+  screenIndex: number;
+}
+
+export function emptySnapshotAppwrite(): AppwriteSnapshot {
+  return {
+    installed: false,
+    loggedIn: false,
+    endpoint: "",
+    accountName: "",
+    message: "",
+    organizations: [],
+    projects: [],
+  };
+}
+
+export function emptySnapshotGithub(): GithubSnapshot {
+  return {
+    installed: false,
+    loggedIn: false,
+    message: "",
+    accounts: [],
+    repos: [],
+  };
+}
+
+export function emptyCatalog(): TemplateCatalog {
+  return { frameworks: [], siteTemplates: [], functionTemplates: [], message: "" };
+}
+
+export function emptyForm(): FormState {
+  return {
+    rootFolder: "",
+    projectName: "",
+    intent: "create",
+    addKind: "site",
+    useAppwrite: true,
+    appwriteProjectName: "",
+    appwriteProjectId: "",
+    appwriteNameTouched: false,
+    appwriteIdTouched: false,
+    useGit: true,
+    pushResources: false,
+    siteEnabled: false,
+    siteMethod: "template",
+    functionEnabled: false,
+    functionMethod: "template",
+    siteSetup: "skip",
+    siteName: "",
+    siteId: "",
+    siteNameTouched: false,
+    siteIdTouched: false,
+    siteTemplateKey: "",
+    sitePlatformKey: "",
+    siteRoot: ".",
+    siteEntrypoint: "",
+    siteRepository: "",
+    siteRepositoryTouched: false,
+    siteBranch: "main",
+    siteCommand: "npm install",
+    siteRootTouched: false,
+    functionSetup: "skip",
+    functionName: "",
+    functionId: "",
+    functionNameTouched: false,
+    functionIdTouched: false,
+    functionTemplateKey: "",
+    functionFramework: "",
+    functionRuntime: "",
+    functionRoot: ".",
+    functionEntrypoint: "",
+    functionRepository: "",
+    functionRepositoryTouched: false,
+    functionBranch: "main",
+    functionCommand: "npm install",
+    functionRootTouched: false,
+    appwriteMode: "new",
+    organizationId: "",
+    existingProjectId: "",
+    gitMode: "new",
+    gitOwner: "",
+    repoName: "",
+    repoNameTouched: false,
+    visibility: "private",
+    remoteUrl: "",
+  };
+}
+
+export function emptySteps(): Record<ProgressStepId, StepState> {
+  const steps = {} as Record<ProgressStepId, StepState>;
+  for (const step of PROGRESS_STEPS) {
+    steps[step.id] = { status: "pending", message: "" };
+  }
+  return steps;
+}
+
+export function createSession(form: FormState): WizardSession {
+  return {
+    phase: "loading",
+    form,
+    catalog: emptyCatalog(),
+    appwrite: emptySnapshotAppwrite(),
+    github: emptySnapshotGithub(),
+    validation: null,
+    steps: emptySteps(),
+    error: "",
+    projectPath: "",
+    blockReason: "Loading wizard…",
+    presetEndpoint: "",
+    presetOrganizationId: "",
+    screenIndex: 0,
+  };
+}
+
+export function emptyPreset(): WizardPreset {
+  return {
+    intent: "create",
+    addKind: "site",
+    rootFolder: "",
+    projectName: "",
+    projectId: "",
+    endpoint: "",
+    organizationId: "",
+  };
+}

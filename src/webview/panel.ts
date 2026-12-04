@@ -1,0 +1,186 @@
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import * as vscode from "vscode";
+import { LAST_ROOT_STATE_KEY, type HostToWebview, type WizardPreset } from "../protocol.js";
+import { handleWizardMessage, type WizardHost } from "./router.js";
+
+export class ProjectWizardPanel implements WizardHost {
+  private static current: ProjectWizardPanel | undefined;
+
+  private abortController: AbortController | undefined;
+  private creating = false;
+
+  private constructor(
+    private readonly panel: vscode.WebviewPanel,
+    private readonly context: vscode.ExtensionContext,
+    readonly output: vscode.OutputChannel,
+    private readonly onCreated: (project: {
+    name: string;
+    path: string;
+    projectId: string;
+    endpoint: string;
+    organizationId: string;
+  }) => Promise<void>,
+    private preset: WizardPreset | undefined,
+  ) {
+    this.panel.webview.html = this.renderHtml();
+    this.panel.onDidDispose(() => this.dispose(), null, context.subscriptions);
+    this.panel.webview.onDidReceiveMessage(
+      (message: unknown) => {
+        void this.onMessage(message);
+      },
+      null,
+      context.subscriptions,
+    );
+  }
+
+  static show(
+    context: vscode.ExtensionContext,
+    output: vscode.OutputChannel,
+    onCreated: (project: {
+      name: string;
+      path: string;
+      projectId: string;
+      endpoint: string;
+      organizationId: string;
+    }) => Promise<void>,
+    preset?: WizardPreset,
+  ): void {
+    if (ProjectWizardPanel.current) {
+      ProjectWizardPanel.current.preset = preset;
+      ProjectWizardPanel.current.panel.reveal(vscode.ViewColumn.One);
+      if (preset) {
+        ProjectWizardPanel.current.post({ type: "preset", preset });
+      }
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      "projectCreator.wizard",
+      "Project Starter: for Appwrite & Github Projects",
+      vscode.ViewColumn.One,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "dist", "webview")],
+      },
+    );
+    ProjectWizardPanel.current = new ProjectWizardPanel(panel, context, output, onCreated, preset);
+  }
+
+  getPreset(): WizardPreset | undefined {
+    return this.preset;
+  }
+
+  async rememberCreatedProject(project: {
+    name: string;
+    path: string;
+    projectId: string;
+    endpoint: string;
+    organizationId: string;
+  }): Promise<void> {
+    await this.onCreated(project);
+  }
+
+  post(message: HostToWebview): void {
+    void this.panel.webview.postMessage(message);
+  }
+
+  getExtensionPath(): string {
+    return this.context.extensionUri.fsPath;
+  }
+
+  getLastRootFolder(): string {
+    return this.context.globalState.get<string>(LAST_ROOT_STATE_KEY) ?? "";
+  }
+
+  async rememberRootFolder(rootFolder: string): Promise<void> {
+    await this.context.globalState.update(LAST_ROOT_STATE_KEY, rootFolder);
+  }
+
+  isCreating(): boolean {
+    return this.creating;
+  }
+
+  beginCreate(): AbortSignal {
+    this.abortController?.abort();
+    this.abortController = new AbortController();
+    this.creating = true;
+    return this.abortController.signal;
+  }
+
+  finishCreate(): void {
+    this.creating = false;
+    this.abortController = undefined;
+  }
+
+  cancelCreate(): void {
+    this.abortController?.abort();
+  }
+
+  async pickFolder(): Promise<string | undefined> {
+    const current = this.getLastRootFolder();
+    const options: vscode.OpenDialogOptions = {
+      canSelectFiles: false,
+      canSelectFolders: true,
+      canSelectMany: false,
+      openLabel: "Choose folder",
+      title: "Choose the parent folder for the new project",
+    };
+    if (current) {
+      options.defaultUri = vscode.Uri.file(current);
+    }
+    const selected = await vscode.window.showOpenDialog(options);
+    const folder = selected?.[0];
+    if (!folder) {
+      return undefined;
+    }
+    await this.rememberRootFolder(folder.fsPath);
+    return folder.fsPath;
+  }
+
+  async openProject(projectPath: string): Promise<void> {
+    await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(projectPath), {
+      forceNewWindow: true,
+    });
+  }
+
+  private async onMessage(message: unknown): Promise<void> {
+    try {
+      await handleWizardMessage(this, message);
+    } catch (error) {
+      const text = error instanceof Error ? error.message : "Unknown error.";
+      this.output.appendLine(text);
+      this.post({ type: "failed", message: text });
+      this.finishCreate();
+    }
+  }
+
+  private renderHtml(): string {
+    const nonce = randomBytes(16).toString("base64");
+    const webview = this.panel.webview;
+    const styleUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview", "styles.css"),
+    );
+    const scriptUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview", "main.js"),
+    );
+    const htmlPath = vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview", "ui.html").fsPath;
+    const csp = [
+      "default-src 'none'",
+      `style-src ${webview.cspSource} 'nonce-${nonce}'`,
+      `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      `font-src ${webview.cspSource}`,
+      `img-src ${webview.cspSource} data:`,
+    ].join("; ");
+    return readFileSync(htmlPath, "utf8")
+      .replaceAll("__CSP__", csp)
+      .replaceAll("__NONCE__", nonce)
+      .replaceAll("__STYLE__", styleUri.toString())
+      .replaceAll("__SCRIPT__", scriptUri.toString());
+  }
+
+  private dispose(): void {
+    this.cancelCreate();
+    ProjectWizardPanel.current = undefined;
+  }
+}

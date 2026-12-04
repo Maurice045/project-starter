@@ -1,0 +1,181 @@
+{
+  "name": "project-starter",
+  "displayName": "Project Starter: for Appwrite & Github Projects",
+  "description": "A project starter to quickly create, connect, or manage projects. Create or connect Appwrite projects, sites, and functions. Load Appwrite and GitHub setups from catalog templates and GitHub repositories, without the use of annoying terminal commands.",
+  "version": "0.2.7",
+  "publisher": "code045",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Maurice045/project-starter.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Maurice045/project-starter/issues"
+  },
+  "homepage": "https://github.com/Maurice045/project-starter#readme",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:projectCreator.open",
+    "onView:projectCreator.projects"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "projectCreator.open",
+        "title": "New project",
+        "category": "Project Starter",
+        "icon": "$(add)"
+      },
+      {
+        "command": "projectCreator.refreshProjects",
+        "title": "Refresh projects",
+        "category": "Project Starter",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "projectCreator.openProject",
+        "title": "Open in new window",
+        "category": "Project Starter",
+        "icon": "$(window)"
+      },
+      {
+        "command": "projectCreator.removeProject",
+        "title": "Remove from list",
+        "category": "Project Starter",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "projectCreator.openProjectDetails",
+        "title": "Project details",
+        "category": "Project Starter",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "projectCreator.alignConfig",
+        "title": "Align Appwrite config",
+        "category": "Project Starter",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "projectCreator.openResourceDetails",
+        "title": "Resource details",
+        "category": "Project Starter",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "projectCreator.addSite",
+        "title": "Add site",
+        "category": "Project Starter",
+        "icon": "$(browser)"
+      },
+      {
+        "command": "projectCreator.addFunction",
+        "title": "Add function",
+        "category": "Project Starter",
+        "icon": "$(symbol-method)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "projectCreator",
+          "title": "Project Starter: for Appwrite & Github Projects",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "projectCreator": [
+        {
+          "id": "projectCreator.projects",
+          "name": "Projects"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "projectCreator.projects",
+        "contents": "No projects yet.\n[New project](command:projectCreator.open)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "projectCreator.open",
+          "when": "view == projectCreator.projects",
+          "group": "navigation"
+        },
+        {
+          "command": "projectCreator.refreshProjects",
+          "when": "view == projectCreator.projects",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "projectCreator.openProjectDetails",
+          "when": "view == projectCreator.projects && viewItem == createdProject",
+          "group": "inline@1"
+        },
+        {
+          "command": "projectCreator.alignConfig",
+          "when": "view == projectCreator.projects && viewItem == createdProject",
+          "group": "inline@2"
+        },
+        {
+          "command": "projectCreator.openProject",
+          "when": "view == projectCreator.projects && viewItem == createdProject",
+          "group": "inline@3"
+        },
+        {
+          "command": "projectCreator.addSite",
+          "when": "view == projectCreator.projects && viewItem == siteGroup",
+          "group": "inline"
+        },
+        {
+          "command": "projectCreator.addFunction",
+          "when": "view == projectCreator.projects && viewItem == functionGroup",
+          "group": "inline"
+        },
+        {
+          "command": "projectCreator.openResourceDetails",
+          "when": "view == projectCreator.projects && viewItem == siteResource",
+          "group": "inline"
+        },
+        {
+          "command": "projectCreator.openResourceDetails",
+          "when": "view == projectCreator.projects && viewItem == functionResource",
+          "group": "inline"
+        },
+        {
+          "command": "projectCreator.openProject",
+          "when": "view == projectCreator.projects && viewItem == createdProject",
+          "group": "navigation"
+        },
+        {
+          "command": "projectCreator.removeProject",
+          "when": "view == projectCreator.projects && viewItem == createdProject",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.webview.json",
+    "test": "node esbuild.mjs --tests && node --test dist/test/*.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.25.5",
+    "typescript": "^5.8.3"
+  }
+}
