@@ -106,6 +106,7 @@ export class CreatedProjectsTree implements vscode.TreeDataProvider<SidebarNode>
 
   async getChildren(): Promise<SidebarNode[]> {
     const projects = this.store.list();
+    void vscode.commands.executeCommand("setContext", "projectCreator.hasProjects", projects.length > 0);
     return Promise.all(projects.map(async (project) => new ProjectNode(project, await pathExists(project.path))));
   }
 }
