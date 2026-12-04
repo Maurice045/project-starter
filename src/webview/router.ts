@@ -1,15 +1,17 @@
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
-import type { CreateProjectRequest, HostToWebview, ProgressStepId, WebviewToHost, WizardPreset } from "../protocol.js";
+import type { CreateProjectRequest, HostToWebview, ProgressStepId, SavedLogin, WebviewToHost, WizardPreset } from "../protocol.js";
 import { loadAppwriteSnapshot } from "../services/appwriteService.js";
 import { formatCommandError, ProjectCreateError } from "../services/errors.js";
 import { loadGithubSnapshot } from "../services/gitService.js";
 import { createProject } from "../services/projectCreator.js";
 import { parseCreateRequest } from "../services/requestParser.js";
 import { loadTemplateCatalog } from "../services/templateCatalog.js";
+import { runLogin, type AppwriteCredentials, type LoginProvider } from "../services/cliLogin.js";
+import { isCloudEndpoint } from "../services/endpoint.js";
 import { clearFolder, describeFolder, folderState } from "../services/folders.js";
 import { firstFreeName, fixAction, isFixId } from "../services/fixes.js";
-import { classifyProjectName, resolveProjectDirectory, validationResult } from "../services/validation.js";
+import { assertEndpoint, classifyProjectName, resolveProjectDirectory, validationResult } from "../services/validation.js";
 
 const INCOMING_TYPES = new Set([
   "ready",
@@ -17,6 +19,7 @@ const INCOMING_TYPES = new Set([
   "validateName",
   "refreshAppwrite",
   "refreshGithub",
+  "login",
   "fix",
   "create",
   "cancel",
@@ -45,6 +48,10 @@ export interface WizardHost {
   runInTerminal(title: string, command: string, onClosed: () => void): void;
   openExternal(url: string): void;
   confirm(message: string, action: string): Promise<boolean>;
+  getSavedLogin(): Promise<SavedLogin>;
+  getSavedPassword(): Promise<string | undefined>;
+  saveLogin(details: { endpoint: string; email: string; mfa: string; selfSigned: boolean }, password: string | undefined): Promise<void>;
+  forgetLogin(): Promise<void>;
 }
 
 export async function handleWizardMessage(host: WizardHost, message: unknown): Promise<void> {
@@ -68,6 +75,9 @@ export async function handleWizardMessage(host: WizardHost, message: unknown): P
     case "refreshGithub":
       host.post({ type: "github", payload: await loadGithubSnapshot() });
       return;
+    case "login":
+      await handleLogin(host, message.provider, message.action, message.credentials);
+      return;
     case "fix":
       await runFix(host, message);
       return;
@@ -79,6 +89,85 @@ export async function handleWizardMessage(host: WizardHost, message: unknown): P
       return;
     default:
       return;
+  }
+}
+
+const logins = new Map<LoginProvider, { abort: AbortController; url: string }>();
+
+async function handleLogin(
+  host: WizardHost,
+  provider: LoginProvider,
+  action: "start" | "cancel" | "open" | "forget",
+  raw?: { endpoint: string; email: string; password: string; mfa: string; code: string; selfSigned: boolean; remember: boolean },
+): Promise<void> {
+  const current = logins.get(provider);
+  if (action === "open") {
+    if (current?.url) {
+      host.openExternal(current.url);
+    }
+    return;
+  }
+  if (action === "cancel") {
+    current?.abort.abort();
+    return;
+  }
+  if (action === "forget") {
+    await host.forgetLogin();
+    host.post({ type: "savedLogin", payload: await host.getSavedLogin() });
+    return;
+  }
+  let credentials: AppwriteCredentials | undefined;
+  if (provider === "appwrite" && raw) {
+    try {
+      const endpoint = raw.endpoint.trim() ? assertEndpoint(raw.endpoint) : "";
+      const password = raw.password || (isCloudEndpoint(endpoint) ? "" : (await host.getSavedPassword()) ?? "");
+      credentials = { ...raw, endpoint, email: raw.email.trim(), password };
+      if (!isCloudEndpoint(endpoint) && (!credentials.email || !credentials.password)) {
+        host.post({ type: "login", provider, status: "error", message: "Enter the email and password of your self-hosted Appwrite account." });
+        return;
+      }
+    } catch (error) {
+      host.post({ type: "login", provider, status: "error", message: error instanceof Error ? error.message : "The endpoint is invalid." });
+      return;
+    }
+  }
+  current?.abort.abort();
+  const entry = { abort: new AbortController(), url: "" };
+  logins.set(provider, entry);
+  host.post({ type: "login", provider, status: "waiting" });
+  try {
+    await runLogin(provider, (device) => {
+      entry.url = device.url;
+      host.post({ type: "login", provider, status: "waiting", code: device.code, url: device.url });
+      host.openExternal(device.url);
+    }, entry.abort.signal, credentials);
+    host.post({ type: "login", provider, status: "done" });
+    if (provider === "appwrite" && raw) {
+      if (raw.remember) {
+        const typed = raw.password.length > 0 ? raw.password : undefined;
+        await host.saveLogin({ endpoint: credentials?.endpoint ?? "", email: raw.email.trim(), mfa: raw.mfa, selfSigned: raw.selfSigned }, typed);
+      } else {
+        await host.forgetLogin();
+      }
+      host.post({ type: "savedLogin", payload: await host.getSavedLogin() });
+    }
+    if (provider === "appwrite") {
+      host.post({ type: "appwrite", payload: await loadAppwriteSnapshot() });
+      host.post({ type: "catalog", payload: await loadTemplateCatalog() });
+    } else {
+      host.post({ type: "github", payload: await loadGithubSnapshot() });
+    }
+  } catch (error) {
+    host.post({
+      type: "login",
+      provider,
+      status: entry.abort.signal.aborted ? "idle" : "error",
+      message: error instanceof Error ? error.message : "Sign-in failed.",
+    });
+  } finally {
+    if (logins.get(provider) === entry) {
+      logins.delete(provider);
+    }
   }
 }
 
@@ -143,6 +232,7 @@ async function sendInit(host: WizardHost): Promise<void> {
       catalog,
       appwrite,
       github,
+      login: await host.getSavedLogin(),
       preset: host.getPreset(),
     },
   });

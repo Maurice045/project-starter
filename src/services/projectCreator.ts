@@ -9,6 +9,7 @@ import { runCommand } from "./cliEnv.js";
 import { readFile } from "node:fs/promises";
 import { applyProjectResources } from "./templatePull.js";
 import { pathExists } from "./fsUtil.js";
+import { createFirstUser } from "./firstUser.js";
 import { clearFolder, prepareEmptyFolder } from "./folders.js";
 import { assertEndpoint, classifyProjectName, resolveProjectDirectory } from "./validation.js";
 
@@ -73,6 +74,7 @@ export async function createProject(options: CreateProjectOptions): Promise<Crea
       onProgress({ step: "appwrite", status: "done", message: "No Appwrite project." });
       onProgress({ step: "template", status: "done", message: "No site or function." });
       onProgress({ step: "env", status: "done", message: "No Appwrite environment written." });
+      onProgress({ step: "user", status: "done", message: "No Appwrite project, so no user." });
     } else {
       onProgress({ step: "appwrite", status: "active", message: "Configuring the Appwrite project…" });
       onProgress({ step: "appwrite", status: "done", message: linked.projectId });
@@ -117,6 +119,15 @@ export async function createProject(options: CreateProjectOptions): Promise<Crea
         ? "Environment files written. CLI init reported a notice; the local config was updated."
         : "Wrote PROJECT_NAME, APPWRITE_PROJECT_ID, and APPWRITE_ENDPOINT.",
     });
+
+    failedStep = "user";
+    throwIfAborted(signal);
+    if (request.firstUser.enabled) {
+      onProgress({ step: "user", status: "active", message: "Adding the first user…" });
+      onProgress({ step: "user", status: "done", message: await createFirstUser(projectPath, request.firstUser, signal) });
+    } else {
+      onProgress({ step: "user", status: "done", message: "No user added." });
+    }
     }
 
     failedStep = "git";

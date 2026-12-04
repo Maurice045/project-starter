@@ -25,7 +25,7 @@ export class CommandFailedError extends Error {
 export class ProjectCreateError extends Error {
   constructor(
     message: string,
-    readonly step: "prepare" | "template" | "appwrite" | "env" | "git" | "push" | "open",
+    readonly step: "prepare" | "template" | "appwrite" | "env" | "user" | "git" | "push" | "open",
     readonly rolledBack: boolean,
   ) {
     super(message);

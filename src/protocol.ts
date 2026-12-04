@@ -5,6 +5,7 @@ export const PROGRESS_STEPS = [
   { id: "appwrite", label: "Configure the Appwrite project" },
   { id: "template", label: "Configure the site and function" },
   { id: "env", label: "Write environment variables" },
+  { id: "user", label: "Add the first user" },
   { id: "git", label: "Create the Git repository" },
   { id: "push", label: "Push resources" },
   { id: "open", label: "Open the project" },
@@ -105,7 +106,7 @@ export interface ScaffoldSelection {
   function: ResourceSelection;
 }
 
-export type WizardScreenName = "project" | "appwrite" | "site" | "function" | "git" | "push";
+export type WizardScreenName = "project" | "appwrite" | "site" | "function" | "user" | "git" | "push";
 
 export interface WizardPreset {
   intent: "create" | "add";
@@ -136,6 +137,7 @@ export interface AppwriteSnapshot {
   loggedIn: boolean;
   endpoint: string;
   accountName: string;
+  accountEmail: string;
   message: string;
   organizations: AppwriteOrganization[];
   projects: AppwriteProjectSummary[];
@@ -160,7 +162,18 @@ export interface GithubSnapshot {
   repos: GithubRepository[];
 }
 
+/** Non-secret sign-in details remembered between sessions. The password itself stays on the host. */
+export interface SavedLogin {
+  saved: boolean;
+  endpoint: string;
+  email: string;
+  mfa: string;
+  selfSigned: boolean;
+  passwordSaved: boolean;
+}
+
 export interface InitPayload {
+  login?: SavedLogin;
   lastRootFolder: string;
   catalog: TemplateCatalog;
   appwrite: AppwriteSnapshot;
@@ -198,11 +211,20 @@ export type GitSelection =
   | { mode: "clone"; remoteUrl: string }
   | { mode: "none" };
 
+export interface FirstUserSelection {
+  enabled: boolean;
+  name: string;
+  email: string;
+  generatePassword: boolean;
+  password: string;
+}
+
 export interface CreateProjectRequest {
   intent: "create" | "add";
   rootFolder: string;
   projectName: string;
   scaffold: ScaffoldSelection;
+  firstUser: FirstUserSelection;
   appwrite: AppwriteSelection;
   git: GitSelection;
   push: boolean;
@@ -212,6 +234,8 @@ export type HostToWebview =
   | { type: "init"; payload: InitPayload }
   | { type: "folderPicked"; path: string }
   | { type: "nameFixed"; name: string }
+  | { type: "savedLogin"; payload: SavedLogin }
+  | { type: "login"; provider: "appwrite" | "github"; status: "waiting" | "done" | "error" | "idle"; code?: string; url?: string; message?: string }
   | { type: "validation"; payload: NameValidation }
   | { type: "appwrite"; payload: AppwriteSnapshot }
   | { type: "catalog"; payload: TemplateCatalog }
@@ -227,6 +251,12 @@ export type WebviewToHost =
   | { type: "validateName"; rootFolder: string; projectName: string; intent: "create" | "add" }
   | { type: "refreshAppwrite" }
   | { type: "refreshGithub" }
+  | {
+    type: "login";
+    provider: "appwrite" | "github";
+    action: "start" | "cancel" | "open" | "forget";
+    credentials?: { endpoint: string; email: string; password: string; mfa: string; code: string; selfSigned: boolean; remember: boolean };
+  }
   | { type: "fix"; fix: "appwriteInstall" | "appwriteLogin" | "githubInstall" | "githubLogin" | "createRoot" | "freeName"; rootFolder?: string; projectName?: string }
   | { type: "create"; payload: CreateProjectRequest }
   | { type: "cancel" };

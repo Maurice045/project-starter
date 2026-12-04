@@ -62,6 +62,17 @@ export function applyResourceField(session: WizardSession, fieldName: string, va
     case "functionDomain":
       session.form.functionDomain = trimmed;
       return true;
+    case "userName":
+      session.form.userName = value;
+      session.form.userNameTouched = true;
+      return true;
+    case "userEmail":
+      session.form.userEmail = trimmed;
+      session.form.userEmailTouched = true;
+      return true;
+    case "userPassword":
+      session.userPassword = value;
+      return true;
     case "functionName":
       session.form.functionName = value;
       session.form.functionNameTouched = true;
@@ -130,6 +141,12 @@ export function syncResourceDefaults(session: WizardSession): void {
   }
   if (!session.form.appwriteIdTouched) {
     session.form.appwriteProjectId = projectName;
+  }
+  if (!session.form.userNameTouched) {
+    session.form.userName = session.appwrite.accountName;
+  }
+  if (!session.form.userEmailTouched) {
+    session.form.userEmail = session.appwrite.accountEmail;
   }
   if (!session.form.siteNameTouched) {
     session.form.siteName = projectName;

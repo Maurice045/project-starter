@@ -1,4 +1,5 @@
-import type { CreateProjectRequest, ResourceSelection, ResourceSetup, ScaffoldSelection } from "../protocol.js";
+import type { CreateProjectRequest, FirstUserSelection, ResourceSelection, ResourceSetup, ScaffoldSelection } from "../protocol.js";
+import { firstUserProblem } from "./firstUser.js";
 import { asRecord, readString } from "./jsonOutput.js";
 import { normalizeDomain, resourceIdFromName } from "./templateModel.js";
 import {
@@ -36,10 +37,34 @@ export function parseCreateRequest(payload: unknown): CreateProjectRequest {
     rootFolder,
     projectName,
     scaffold,
+    firstUser: intent === "create" && useAppwrite ? parseFirstUser(record.firstUser) : emptyFirstUser(),
     appwrite: useAppwrite ? parseAppwrite(record.appwrite) : { mode: "skip" },
     git: intent === "add" || record.useGit !== true ? { mode: "none" } : parseGit(record.git),
     push: record.push === true,
   };
+}
+
+function emptyFirstUser(): FirstUserSelection {
+  return { enabled: false, name: "", email: "", generatePassword: true, password: "" };
+}
+
+function parseFirstUser(value: unknown): FirstUserSelection {
+  const record = asRecord(value);
+  if (!record || record.enabled !== true) {
+    return emptyFirstUser();
+  }
+  const user = {
+    enabled: true,
+    name: readString(record, "name").trim(),
+    email: readString(record, "email").trim(),
+    generatePassword: record.generatePassword !== false,
+    password: typeof record.password === "string" ? record.password : "",
+  };
+  const problem = firstUserProblem(user);
+  if (problem) {
+    throw new Error(problem);
+  }
+  return user;
 }
 
 function parseScaffold(value: unknown): ScaffoldSelection {

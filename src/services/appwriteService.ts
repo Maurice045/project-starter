@@ -29,6 +29,7 @@ export async function loadAppwriteSnapshot(signal?: AbortSignal): Promise<Appwri
     loggedIn: false,
     endpoint: "",
     accountName: "",
+    accountEmail: "",
     message: "",
     organizations: [],
     projects: [],
@@ -49,6 +50,7 @@ export async function loadAppwriteSnapshot(signal?: AbortSignal): Promise<Appwri
       loggedIn: true,
       endpoint: identity.endpoint,
       accountName: identity.accountName,
+      accountEmail: identity.accountEmail,
       message: "",
       organizations,
       projects,
@@ -217,7 +219,7 @@ async function listOrganizations(signal?: AbortSignal): Promise<AppwriteOrganiza
   return organizations;
 }
 
-async function readIdentity(signal?: AbortSignal): Promise<{ accountName: string; endpoint: string }> {
+async function readIdentity(signal?: AbortSignal): Promise<{ accountName: string; accountEmail: string; endpoint: string }> {
   const result = await runCommand("appwrite", ["whoami", "-j"], { signal });
   const record = asRecord(extractJson(result.stdout));
   if (!record) {
@@ -226,6 +228,7 @@ async function readIdentity(signal?: AbortSignal): Promise<{ accountName: string
   const endpoint = readString(record, "Endpoint", "endpoint") || (await readClientEndpoint(signal));
   return {
     accountName: readString(record, "Name", "name", "email", "Email"),
+    accountEmail: readString(record, "Email", "email"),
     endpoint: endpoint ? assertEndpoint(endpoint) : "",
   };
 }

@@ -62,6 +62,12 @@ export interface FormState {
   functionCommand: string;
   functionDomain: string;
   functionRootTouched: boolean;
+  userEnabled: boolean;
+  userName: string;
+  userEmail: string;
+  userNameTouched: boolean;
+  userEmailTouched: boolean;
+  userGeneratePassword: boolean;
   appwriteMode: AppwriteMode;
   organizationId: string;
   existingProjectId: string;
@@ -78,6 +84,34 @@ export interface StepState {
   message: string;
 }
 
+export interface LoginState {
+  status: "idle" | "waiting" | "done" | "error";
+  code: string;
+  url: string;
+  message: string;
+}
+
+export interface LoginForm {
+  endpoint: string;
+  email: string;
+  password: string;
+  mfa: string;
+  code: string;
+  selfSigned: boolean;
+  remember: boolean;
+  /** A password is stored on the host; leaving the field empty uses it. */
+  passwordSaved: boolean;
+  hasSavedDetails: boolean;
+}
+
+export function emptyLoginForm(): LoginForm {
+  return { endpoint: "", email: "", password: "", mfa: "", code: "", selfSigned: false, remember: true, passwordSaved: false, hasSavedDetails: false };
+}
+
+export function idleLogin(): LoginState {
+  return { status: "idle", code: "", url: "", message: "" };
+}
+
 export interface WizardSession {
   phase: WizardPhase;
   form: FormState;
@@ -92,6 +126,11 @@ export interface WizardSession {
   presetEndpoint: string;
   presetOrganizationId: string;
   screenIndex: number;
+  login: Record<"appwrite" | "github", LoginState>;
+  /** Sign-in fields. Kept out of the saved form state so the password is never stored. */
+  loginForm: LoginForm;
+  /** The password of the first user. Kept out of the saved form state. */
+  userPassword: string;
 }
 
 export function emptySnapshotAppwrite(): AppwriteSnapshot {
@@ -100,6 +139,7 @@ export function emptySnapshotAppwrite(): AppwriteSnapshot {
     loggedIn: false,
     endpoint: "",
     accountName: "",
+    accountEmail: "",
     message: "",
     organizations: [],
     projects: [],
@@ -168,6 +208,12 @@ export function emptyForm(): FormState {
     functionCommand: "npm install",
     functionDomain: "",
     functionRootTouched: false,
+    userEnabled: false,
+    userName: "",
+    userEmail: "",
+    userNameTouched: false,
+    userEmailTouched: false,
+    userGeneratePassword: true,
     appwriteMode: "new",
     organizationId: "",
     existingProjectId: "",
@@ -203,6 +249,9 @@ export function createSession(form: FormState): WizardSession {
     presetEndpoint: "",
     presetOrganizationId: "",
     screenIndex: 0,
+    login: { appwrite: idleLogin(), github: idleLogin() },
+    loginForm: emptyLoginForm(),
+    userPassword: "",
   };
 }
 

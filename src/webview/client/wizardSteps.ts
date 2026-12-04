@@ -1,13 +1,15 @@
+import { firstUserProblem } from "../../services/firstUserCheck.js";
 import { resourceBlockReason } from "./formLogic.js";
 import type { WizardSession } from "./session.js";
 
-export type WizardScreen = "project" | "appwrite" | "site" | "function" | "git" | "push";
+export type WizardScreen = "project" | "appwrite" | "site" | "function" | "user" | "git" | "push";
 
 const TITLES: Record<WizardScreen, string> = {
   project: "Project",
   appwrite: "Appwrite-project",
   site: "Site",
   function: "Function",
+  user: "Auth-user",
   git: "Git-repository",
   push: "Push",
 };
@@ -22,7 +24,7 @@ export function wizardScreens(session: WizardSession): WizardScreen[] {
     screens.push("git");
   }
   if (session.form.useAppwrite) {
-    screens.push("appwrite", "site", "function");
+    screens.push("appwrite", "site", "function", "user");
   }
   if (session.form.useAppwrite && (session.form.siteEnabled || session.form.functionEnabled)) {
     screens.push("push");
@@ -77,6 +79,14 @@ export function stepReason(session: WizardSession, screen: WizardScreen): string
       }
     }
     return "";
+  }
+  if (screen === "user") {
+    return session.form.userEnabled ? firstUserProblem({
+      name: session.form.userName,
+      email: session.form.userEmail,
+      generatePassword: session.form.userGeneratePassword,
+      password: session.userPassword,
+    }) : "";
   }
   if (screen === "push") {
     return "";

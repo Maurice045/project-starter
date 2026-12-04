@@ -1,4 +1,5 @@
 import type { AppwriteProjectSummary, GithubRepository } from "../../protocol.js";
+import { isCloudEndpoint } from "../../services/endpoint.js";
 import { banner, el, field } from "./dom.js";
 import { renderFunctionChoices, renderSiteChoices } from "./renderResource.js";
 import type { WizardSession } from "./session.js";
@@ -52,10 +53,45 @@ function renderScreen(session: WizardSession, screen: WizardScreen): HTMLElement
   if (screen === "function") {
     return renderFunctionChoices(session);
   }
+  if (screen === "user") {
+    return renderUser(session);
+  }
   if (screen === "push") {
     return renderPush(session);
   }
   return renderGit(session);
+}
+
+function renderUser(session: WizardSession): HTMLElement {
+  const section = el("section", { className: "section" });
+  section.append(el("h2", { text: "Add a first user to the project?" }));
+  section.append(radios("userEnabled", [
+    ["no", "No"],
+    ["yes", "Yes"],
+  ], session.form.userEnabled ? "yes" : "no"));
+  if (!session.form.userEnabled) {
+    return section;
+  }
+  section.append(field("Name", textInput("userName", session.form.userName, "Name of the user")));
+  section.append(field("Email", textInput("userEmail", session.form.userEmail, "user@example.com")));
+  section.append(el("p", {
+    className: "hint",
+    text: session.appwrite.accountName || session.appwrite.accountEmail
+      ? "Name and email default to the Appwrite account that is signed in to the CLI."
+      : "Enter the name and email of the user.",
+  }));
+  section.append(radios("userPasswordMode", [
+    ["generate", "Generate a password"],
+    ["enter", "Enter a password"],
+  ], session.form.userGeneratePassword ? "generate" : "enter"));
+  if (session.form.userGeneratePassword) {
+    section.append(el("p", { className: "hint", text: "The generated password is shown on the last screen. Copy it then and change it after the first sign-in." }));
+  } else {
+    const password = el("input", { attrs: { id: "userPassword", type: "password", "data-field": "userPassword", autocomplete: "new-password", spellcheck: "false" } });
+    password.value = session.userPassword;
+    section.append(field("Password (at least 8 characters)", password));
+  }
+  return section;
 }
 
 function renderPush(session: WizardSession): HTMLElement {
@@ -119,7 +155,7 @@ function renderProject(session: WizardSession): HTMLElement {
 function renderAppwrite(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
   section.append(el("h2", { text: "Appwrite-project" }));
-  const status = cliStatus(session.appwrite.installed, session.appwrite.loggedIn, session.appwrite.message, session.appwrite.accountName, "appwrite");
+  const status = cliStatus(session, "appwrite");
   if (status) {
     section.append(status);
   }
@@ -149,7 +185,7 @@ function renderAppwrite(session: WizardSession): HTMLElement {
 function renderGit(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
   section.append(el("h2", { text: "Git-repository" }));
-  const status = cliStatus(session.github.installed, session.github.loggedIn, session.github.message, "", "github");
+  const status = cliStatus(session, "github");
   if (status) {
     section.append(status);
   }
@@ -337,21 +373,123 @@ function repoOption(repo: GithubRepository, remoteUrl: string): HTMLOptionElemen
   return option;
 }
 
-function cliStatus(installed: boolean, loggedIn: boolean, message: string, accountName: string, cli: "appwrite" | "github"): HTMLElement | undefined {
-  if (!installed || !loggedIn) {
-    const label = cli === "appwrite" ? "Appwrite CLI" : "GitHub CLI";
-    const fix = installed
-      ? fixButton(`Sign in to ${cli === "appwrite" ? "Appwrite" : "GitHub"}`, { "data-action": "fix", "data-fix": `${cli}Login` })
-      : fixButton(`Install ${label}`, { "data-action": "fix", "data-fix": `${cli}Install` });
-    return el("div", {}, banner(message || "CLI status is unknown.", "error"), fix, el("p", {
+function cliStatus(session: WizardSession, cli: "appwrite" | "github"): HTMLElement | undefined {
+  const snapshot = session.appwrite;
+  const installed = cli === "appwrite" ? snapshot.installed : session.github.installed;
+  const loggedIn = cli === "appwrite" ? snapshot.loggedIn : session.github.loggedIn;
+  const message = cli === "appwrite" ? snapshot.message : session.github.message;
+  const accountName = cli === "appwrite"
+    ? snapshot.accountName
+    : session.github.accounts.find((account) => account.kind === "user")?.login ?? "";
+  const name = cli === "appwrite" ? "Appwrite" : "GitHub";
+  const wrapper = el("div", {});
+  if (!installed) {
+    wrapper.append(
+      banner(message || "CLI status is unknown.", "error"),
+      fixButton(`Install ${name} CLI`, { "data-action": "fix", "data-fix": `${cli}Install` }),
+      el("p", { className: "hint", text: "A terminal opens for this. When it finishes the status refreshes by itself; otherwise use Refresh." }),
+    );
+    return wrapper;
+  }
+  const login = session.login[cli];
+  if (!loggedIn) {
+    wrapper.append(banner(message || "CLI status is unknown.", "error"));
+  } else if (cli === "appwrite") {
+    const who = accountName ? `Signed in as ${accountName}` : "Signed in";
+    wrapper.append(banner(snapshot.endpoint ? `${who} on ${snapshot.endpoint}.` : `${who}.`, "info"));
+  } else {
+    wrapper.append(banner(accountName ? `Signed in to github.com as ${accountName}.` : "Signed in to github.com.", "info"));
+  }
+  if (login.status === "waiting") {
+    wrapper.append(loginWaiting(cli, login));
+  } else {
+    if (login.status === "error") {
+      wrapper.append(banner(login.message || "Sign-in failed.", "error"));
+    }
+    if (cli === "appwrite") {
+      wrapper.append(appwriteLoginForm(session, loggedIn));
+    } else {
+      wrapper.append(fixButton(loggedIn ? `Sign in with another ${name} account` : `Sign in to ${name}`, { "data-action": "login", "data-fix": cli }));
+    }
+  }
+  return wrapper.childElementCount > 0 ? wrapper : undefined;
+}
+
+function appwriteLoginForm(session: WizardSession, loggedIn: boolean): HTMLElement {
+  const form = session.loginForm;
+  const cloud = isCloudEndpoint(form.endpoint);
+  const box = el("div", { className: "login-box" });
+  box.append(
+    field("Appwrite endpoint", loginInput("loginEndpoint", form.endpoint, "https://cloud.appwrite.io/v1 (Appwrite Cloud)")),
+    el("p", {
       className: "hint",
-      text: "A terminal opens for this. When it finishes the status refreshes by itself; otherwise use Refresh.",
-    }));
+      text: cloud
+        ? "Appwrite Cloud signs in through your browser. For a self-hosted instance, enter its endpoint, for example https://appwrite.example.com/v1."
+        : "Self-hosted instance: sign in with the email and password of your Appwrite account.",
+    }),
+  );
+  if (!cloud) {
+    box.append(
+      field("Email", loginInput("loginEmail", form.email, "you@example.com")),
+      field("Password", loginInput("loginPassword", form.password, form.passwordSaved ? "Saved password is used when this stays empty" : "", "password")),
+      field("MFA factor (only when MFA is on)", mfaSelect(form.mfa)),
+    );
+    if (form.mfa) {
+      box.append(field("MFA code", loginInput("loginCode", form.code, "123456")));
+    }
+    const checkbox = el("input", { attrs: { type: "checkbox", "data-field": "loginSelfSigned", id: "loginSelfSigned" } });
+    checkbox.checked = form.selfSigned;
+    box.append(el("label", { className: "check" }, checkbox, "Accept a self-signed certificate"));
   }
-  if (accountName) {
-    return banner(`Signed in as ${accountName}.`, "info");
+  const remember = el("input", { attrs: { type: "checkbox", "data-field": "loginRemember", id: "loginRemember" } });
+  remember.checked = form.remember;
+  box.append(el("label", { className: "check" }, remember, cloud ? "Remember the endpoint" : "Remember these details (the password is kept in your system keychain)"));
+  const name = cloud ? "Appwrite Cloud" : "this instance";
+  box.append(fixButton(
+    cloud ? (loggedIn ? "Sign in with another account in your browser" : "Sign in with your browser") : (loggedIn ? `Sign in to ${name} with another account` : `Sign in to ${name}`),
+    { "data-action": "login", "data-fix": "appwrite" },
+  ));
+  if (form.hasSavedDetails || form.passwordSaved) {
+    box.append(fixButton("Forget saved details", { "data-action": "loginForget" }));
   }
-  return undefined;
+  return box;
+}
+
+function loginInput(id: string, value: string, placeholder: string, type = "text"): HTMLInputElement {
+  const input = el("input", { attrs: { id, type, "data-field": id, autocomplete: type === "password" ? "off" : "off", spellcheck: "false" } });
+  input.value = value;
+  if (placeholder) {
+    input.placeholder = placeholder;
+  }
+  return input;
+}
+
+function mfaSelect(selected: string): HTMLSelectElement {
+  const select = el("select", { attrs: { id: "loginMfa", "data-field": "loginMfa" } });
+  for (const [value, label] of [["", "No MFA"], ["totp", "Authenticator app"], ["email", "Email code"], ["phone", "SMS code"], ["recoveryCode", "Recovery code"]] as const) {
+    const option = el("option", { text: label, attrs: { value } });
+    option.selected = value === selected;
+    select.append(option);
+  }
+  return select;
+}
+
+function loginWaiting(cli: "appwrite" | "github", login: WizardSession["login"]["appwrite"]): HTMLElement {
+  const box = el("div", { className: "login-box", attrs: { role: "status" } });
+  if (!login.code) {
+    box.append(el("p", { className: "hint", text: "Starting the sign-in…" }));
+  } else {
+    box.append(
+      el("p", { className: "hint", text: "Confirm this code in your browser. The page was opened for you." }),
+      el("p", { className: "login-code", text: login.code }),
+      fixButton("Open the page again", { "data-action": "loginOpen", "data-fix": cli }),
+    );
+  }
+  box.append(
+    el("p", { className: "hint", text: "Waiting for you to finish in the browser…" }),
+    fixButton("Cancel", { "data-action": "loginCancel", "data-fix": cli }),
+  );
+  return box;
 }
 
 function endpointLine(endpoint: string, fallback: string): string {

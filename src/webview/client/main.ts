@@ -1,4 +1,4 @@
-import type { HostToWebview, ProgressStepId } from "../../protocol.js";
+import type { HostToWebview, ProgressStepId, SavedLogin } from "../../protocol.js";
 import { slugifyName } from "../../services/templateModel.js";
 import { renderForm, selectedProject } from "./renderForm.js";
 import { stepReason, wizardScreens } from "./wizardSteps.js";
@@ -79,6 +79,20 @@ function paint(): void {
 }
 
 function handleAction(action: string, fix = ""): void {
+  if (action === "login" || action === "loginCancel" || action === "loginOpen") {
+    const provider = fix === "github" ? "github" : "appwrite";
+    vscode.postMessage({
+      type: "login",
+      provider,
+      action: action === "login" ? "start" : action === "loginCancel" ? "cancel" : "open",
+      ...(provider === "appwrite" && action === "login" ? { credentials: loginCredentials() } : {}),
+    });
+    return;
+  }
+  if (action === "loginForget") {
+    vscode.postMessage({ type: "login", provider: "appwrite", action: "forget" });
+    return;
+  }
   if (action === "fixName") {
     assignText("projectName", slugifyName(session.form.projectName));
     paint();
@@ -166,11 +180,61 @@ function updateFromControl(target: EventTarget | null): void {
   if (!fieldName) {
     return;
   }
+  if (fieldName.startsWith("login")) {
+    assignLoginField(fieldName, target);
+    return;
+  }
   if (target instanceof HTMLInputElement && target.type === "radio") {
     assignMode(fieldName, target.value);
     return;
   }
   assignText(fieldName, target.value);
+}
+
+function loginCredentials() {
+  const { endpoint, email, password, mfa, code, selfSigned, remember } = session.loginForm;
+  return { endpoint, email, password, mfa, code, selfSigned, remember };
+}
+
+function applySavedLogin(saved: SavedLogin | undefined): void {
+  if (!saved) {
+    return;
+  }
+  const form = session.loginForm;
+  form.passwordSaved = saved.passwordSaved;
+  form.hasSavedDetails = saved.saved;
+  if (saved.saved) {
+    form.endpoint = saved.endpoint;
+    form.email = saved.email;
+    form.mfa = saved.mfa;
+    form.selfSigned = saved.selfSigned;
+  } else {
+    form.endpoint = "";
+    form.email = "";
+    form.mfa = "";
+    form.selfSigned = false;
+  }
+  form.password = "";
+  form.code = "";
+}
+
+function assignLoginField(fieldName: string, target: HTMLInputElement | HTMLSelectElement): void {
+  const form = session.loginForm;
+  if (fieldName === "loginSelfSigned" && target instanceof HTMLInputElement) {
+    form.selfSigned = target.checked;
+  } else if (fieldName === "loginRemember" && target instanceof HTMLInputElement) {
+    form.remember = target.checked;
+  } else if (fieldName === "loginEndpoint") {
+    form.endpoint = target.value.trim();
+  } else if (fieldName === "loginEmail") {
+    form.email = target.value;
+  } else if (fieldName === "loginPassword") {
+    form.password = target.value;
+  } else if (fieldName === "loginMfa") {
+    form.mfa = target.value;
+  } else if (fieldName === "loginCode") {
+    form.code = target.value.trim();
+  }
 }
 
 function assignMode(fieldName: string, value: string): void {
@@ -182,6 +246,12 @@ function assignMode(fieldName: string, value: string): void {
   }
   if (fieldName === "pushResources") {
     session.form.pushResources = value === "yes";
+  }
+  if (fieldName === "userEnabled") {
+    session.form.userEnabled = value === "yes";
+  }
+  if (fieldName === "userPasswordMode") {
+    session.form.userGeneratePassword = value === "generate";
   }
   if (fieldName === "siteEnabled") {
     session.form.siteEnabled = value === "yes";
@@ -260,12 +330,26 @@ function applyHostMessage(message: HostToWebview | undefined): void {
     session.appwrite = message.payload.appwrite;
     session.github = message.payload.github;
     applyPreset(session, message.payload.preset);
+    applySavedLogin(message.payload.login);
     if (!session.form.rootFolder) {
       session.form.rootFolder = message.payload.lastRootFolder;
     }
     ensureDefaults();
     session.phase = "form";
     scheduleValidation();
+    return;
+  }
+  if (message.type === "login") {
+    session.login[message.provider] = {
+      status: message.status,
+      code: message.code ?? session.login[message.provider].code,
+      url: message.url ?? session.login[message.provider].url,
+      message: message.message ?? "",
+    };
+    return;
+  }
+  if (message.type === "savedLogin") {
+    applySavedLogin(message.payload);
     return;
   }
   if (message.type === "nameFixed") {
@@ -363,6 +447,13 @@ function createPayload(state: WizardSession) {
       site: resourcePayload(state, "site"),
       function: resourcePayload(state, "function"),
     },
+    firstUser: {
+      enabled: useAppwrite && state.form.intent === "create" && state.form.userEnabled,
+      name: state.form.userName.trim(),
+      email: state.form.userEmail.trim(),
+      generatePassword: state.form.userGeneratePassword,
+      password: state.userPassword,
+    },
     appwrite: !useAppwrite
       ? { mode: "skip" as const }
       : state.form.appwriteMode === "new"
@@ -416,6 +507,8 @@ function readSavedForm(): FormState {
     pushResources: form.pushResources === true,
     siteEnabled: form.siteEnabled === true,
     functionEnabled: form.functionEnabled === true,
+    userEnabled: form.userEnabled === true,
+    userGeneratePassword: form.userGeneratePassword !== false,
     siteMethod: form.siteMethod === "empty" || form.siteMethod === "git" ? form.siteMethod : "template",
     functionMethod: form.functionMethod === "empty" || form.functionMethod === "git" ? form.functionMethod : "template",
     appwriteMode: form.appwriteMode === "existing" ? "existing" : "new",

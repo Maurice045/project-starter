@@ -270,3 +270,19 @@ code {
 .hint.warn {
   color: var(--vscode-editorWarning-foreground, #cca700);
 }
+
+.login-box {
+  margin: 8px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  border-radius: 8px;
+}
+
+.login-code {
+  margin: 8px 0;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 1.6em;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
