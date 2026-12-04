@@ -1,6 +1,6 @@
 import type { CreateProjectRequest, ResourceSelection, ResourceSetup, ScaffoldSelection } from "../protocol.js";
 import { asRecord, readString } from "./jsonOutput.js";
-import { resourceIdFromName } from "./templateModel.js";
+import { normalizeDomain, resourceIdFromName } from "./templateModel.js";
 import {
   assertEndpoint,
   assertGithubOwner,
@@ -78,7 +78,8 @@ function parseResource(value: unknown, kind: "site" | "function"): ResourceSelec
   if (setup === "git") {
     assertSafeRemoteUrl(repository);
   }
-  return { setup, name, id, templateKey, platformKey, runtime, repository, branch, root: root || ".", entrypoint, command };
+  const domain = normalizeDomain(readString(record ?? {}, "domain"));
+  return { setup, name, id, templateKey, platformKey, runtime, repository, branch, root: root || ".", entrypoint, command, domain };
 }
 
 function parseSetup(value: string): ResourceSetup {
@@ -101,6 +102,7 @@ function emptyResource(): ResourceSelection {
     root: "",
     entrypoint: "",
     command: "",
+    domain: "",
   };
 }
 

@@ -97,6 +97,7 @@ export interface ResourceSelection {
   root: string;
   entrypoint: string;
   command: string;
+  domain: string;
 }
 
 export interface ScaffoldSelection {

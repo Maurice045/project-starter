@@ -44,6 +44,7 @@ export interface FormState {
   siteRepositoryTouched: boolean;
   siteBranch: string;
   siteCommand: string;
+  siteDomain: string;
   siteRootTouched: boolean;
   functionSetup: ResourceSetup;
   functionName: string;
@@ -59,6 +60,7 @@ export interface FormState {
   functionRepositoryTouched: boolean;
   functionBranch: string;
   functionCommand: string;
+  functionDomain: string;
   functionRootTouched: boolean;
   appwriteMode: AppwriteMode;
   organizationId: string;
@@ -148,6 +150,7 @@ export function emptyForm(): FormState {
     siteRepositoryTouched: false,
     siteBranch: "main",
     siteCommand: "npm install",
+    siteDomain: "",
     siteRootTouched: false,
     functionSetup: "skip",
     functionName: "",
@@ -163,6 +166,7 @@ export function emptyForm(): FormState {
     functionRepositoryTouched: false,
     functionBranch: "main",
     functionCommand: "npm install",
+    functionDomain: "",
     functionRootTouched: false,
     appwriteMode: "new",
     organizationId: "",

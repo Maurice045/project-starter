@@ -27,6 +27,8 @@ export function renderSiteChoices(session: WizardSession): HTMLElement {
     platformKey: session.form.sitePlatformKey,
     repositoryField: "siteRepository",
     repository: session.form.siteRepository,
+    domainField: "siteDomain",
+    domain: session.form.siteDomain,
   });
 }
 
@@ -59,6 +61,8 @@ export function renderFunctionChoices(session: WizardSession): HTMLElement {
     runtime: session.form.functionRuntime,
     repositoryField: "functionRepository",
     repository: session.form.functionRepository,
+    domainField: "functionDomain",
+    domain: session.form.functionDomain,
   });
 }
 
@@ -87,6 +91,8 @@ function renderResourceBlock(options: {
   runtime?: string;
   repositoryField: string;
   repository: string;
+  domainField: string;
+  domain: string;
 }): HTMLElement {
   const section = el("section", { className: "section" });
   section.append(el("h2", { text: options.question }));
@@ -99,6 +105,8 @@ function renderResourceBlock(options: {
   }
   section.append(field("Name", textInput(options.nameField, options.name, "Defaults to the project name")));
   section.append(field("ID", textInput(options.idField, options.id, "Defaults to the project name")));
+  section.append(field("Custom domain (optional)", textInput(options.domainField, options.domain, "app.example.com")));
+  section.append(el("p", { className: "hint", text: "Attached after the push, so choose to push on the last step. Point a CNAME record for the domain at your Appwrite project's endpoint host first." }));
   const method = options.method === "empty" || options.method === "git" ? options.method : "template";
   section.append(radios(options.methodField, [
     ["template", "Create from a template"],

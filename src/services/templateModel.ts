@@ -80,6 +80,17 @@ export function resourceIdFromName(name: string, explicitId: string): string {
   return id;
 }
 
+const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+
+/** Returns the lowercase domain, an empty string for no domain, or throws for an invalid one. */
+export function normalizeDomain(value: string): string {
+  const domain = value.trim().toLowerCase();
+  if (domain && !DOMAIN_PATTERN.test(domain)) {
+    throw new Error(`'${value.trim()}' is not a valid domain. Use a host name such as app.example.com, without https:// or a path.`);
+  }
+  return domain;
+}
+
 export function gitTagFromRemoteOutput(pattern: string, output: string): string {
   for (const line of output.split("\n")) {
     const fields = line.trim().split(/\s+/);

@@ -2,6 +2,7 @@ import type { ResourceSelection, ResourceSetup, WizardPreset } from "../../proto
 import {
   functionFrameworks,
   functionTemplatesForFramework,
+  normalizeDomain,
   preferredRuntime,
   siteTemplatesForFramework,
 } from "../../services/templateModel.js";
@@ -54,6 +55,12 @@ export function applyResourceField(session: WizardSession, fieldName: string, va
       return true;
     case "siteCommand":
       session.form.siteCommand = trimmed;
+      return true;
+    case "siteDomain":
+      session.form.siteDomain = trimmed;
+      return true;
+    case "functionDomain":
+      session.form.functionDomain = trimmed;
       return true;
     case "functionName":
       session.form.functionName = value;
@@ -191,6 +198,7 @@ export function resourcePayload(state: WizardSession, kind: "site" | "function")
     root: site ? state.form.siteRoot : state.form.functionRoot,
     entrypoint: site ? state.form.siteEntrypoint : state.form.functionEntrypoint,
     command: site ? state.form.siteCommand : state.form.functionCommand,
+    domain: site ? state.form.siteDomain : state.form.functionDomain,
   };
 }
 
@@ -212,6 +220,11 @@ export function resourceBlockReason(state: WizardSession, kind: "site" | "functi
     if (kind === "function" && !selection.runtime) {
       return "Choose a function runtime.";
     }
+  }
+  try {
+    normalizeDomain(selection.domain);
+  } catch (error) {
+    return error instanceof Error ? error.message : "Enter a valid domain.";
   }
   if (selection.setup === "git" && !selection.repository.trim()) {
     return `Enter a Git URL for the ${kind}.`;

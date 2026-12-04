@@ -7,6 +7,7 @@ import { removeProject, upsertProject } from "../src/sidebar/projectStore.ts";
 import { extractJson } from "../src/services/jsonOutput.ts";
 import { parseCreateRequest } from "../src/services/requestParser.ts";
 import { applyVariables } from "../src/services/templateVariables.ts";
+import { normalizeDomain } from "../src/services/templateModel.ts";
 import {
   assertSafeRemoteUrl,
   classifyProjectName,
@@ -143,4 +144,12 @@ test("macos path entries are available without dropping the existing path", () =
   assert.match(pathValue, /\/usr\/local\/bin/);
   assert.match(pathValue, /\/Users\/demo\/bin/);
   assert.equal(buildPath("C:\\Windows", "win32"), "C:\\Windows");
+});
+
+test("normalizeDomain accepts host names and rejects URLs", () => {
+  assert.equal(normalizeDomain(""), "");
+  assert.equal(normalizeDomain(" App.Example.com "), "app.example.com");
+  assert.throws(() => normalizeDomain("https://app.example.com"));
+  assert.throws(() => normalizeDomain("example.com/path"));
+  assert.throws(() => normalizeDomain("localhost"));
 });

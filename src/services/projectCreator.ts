@@ -1,6 +1,6 @@
 import { mkdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import type { CreateProjectRequest, ProgressStepId, ProgressUpdate } from "../protocol.js";
+import type { CreateProjectRequest, ProgressStepId, ProgressUpdate, ResourceSelection } from "../protocol.js";
 import { createAppwriteProject, finalizeLocalAppwriteConfig, loadAppwriteSnapshot } from "./appwriteService.js";
 import { writeEnvFiles } from "./envFiles.js";
 import { formatCommandError, ProjectCreateError } from "./errors.js";
@@ -133,8 +133,9 @@ export async function createProject(options: CreateProjectOptions): Promise<Crea
     throwIfAborted(signal);
     if (request.push) {
       onProgress({ step: "push", status: "active", message: "Pushing sites and functions…" });
-      await pushCreatedResources(projectPath, request, signal);
-      onProgress({ step: "push", status: "done", message: "Push started. Resources linked through providerRepositoryId were skipped." });
+      const pushed = await pushCreatedResources(projectPath, request, signal);
+      const domains = await attachCustomDomains(projectPath, request, pushed, signal);
+      onProgress({ step: "push", status: "done", message: `Push started. Resources linked through providerRepositoryId were skipped.${domains}` });
     } else {
       onProgress({ step: "push", status: "done", message: "Not pushed." });
     }
@@ -177,7 +178,8 @@ async function pushCreatedResources(
   projectPath: string,
   request: CreateProjectRequest,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<{ site: boolean; function: boolean }> {
+  const pushed = { site: false, function: false };
   const configPath = path.join(projectPath, "appwrite.config.json");
   const parsed = JSON.parse(await readFile(configPath, "utf8")) as { sites?: Array<Record<string, unknown>>; functions?: Array<Record<string, unknown>> };
   if (request.scaffold.site.setup !== "skip" && !hasProviderRepository(parsed.sites, request.scaffold.site.id)) {
@@ -185,13 +187,48 @@ async function pushCreatedResources(
       cwd: projectPath,
       signal,
     });
+    pushed.site = true;
   }
   if (request.scaffold.function.setup !== "skip" && !hasProviderRepository(parsed.functions, request.scaffold.function.id)) {
     await runCommand("appwrite", ["push", "function", "--function-id", request.scaffold.function.id, "--force", "--no-logs", "-A"], {
       cwd: projectPath,
       signal,
     });
+    pushed.function = true;
   }
+  return pushed;
+}
+
+async function attachCustomDomains(
+  projectPath: string,
+  request: CreateProjectRequest,
+  pushed: { site: boolean; function: boolean },
+  signal: AbortSignal,
+): Promise<string> {
+  const notes: string[] = [];
+  const targets: Array<{ kind: "site" | "function"; resource: ResourceSelection }> = [
+    { kind: "site", resource: request.scaffold.site },
+    { kind: "function", resource: request.scaffold.function },
+  ];
+  for (const { kind, resource } of targets) {
+    if (resource.setup === "skip" || !resource.domain) {
+      continue;
+    }
+    if (!pushed[kind]) {
+      notes.push(`${resource.domain} was not attached because the ${kind} was not pushed from here.`);
+      continue;
+    }
+    try {
+      await runCommand("appwrite", ["proxy", `create-${kind}-rule`, "--domain", resource.domain, `--${kind}-id`, resource.id, "--force"], {
+        cwd: projectPath,
+        signal,
+      });
+      notes.push(`${resource.domain} attached to the ${kind}.`);
+    } catch (error) {
+      notes.push(`${resource.domain} could not be attached to the ${kind}: ${formatCommandError(error)}`);
+    }
+  }
+  return notes.length > 0 ? ` ${notes.join(" ")}` : "";
 }
 
 function hasProviderRepository(resources: Array<Record<string, unknown>> | undefined, id: string): boolean {
