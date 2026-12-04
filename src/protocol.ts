@@ -174,6 +174,7 @@ export type NameValidationCode =
   | "format"
   | "length"
   | "exists"
+  | "exists-empty"
   | "root-missing";
 
 export interface NameValidation {
@@ -235,6 +236,7 @@ export const NAME_MESSAGES: Record<NameValidationCode, string> = {
   empty: "Enter a project name.",
   format: "Use a slug: lowercase letters, numbers, and hyphens.",
   length: "Use at most 36 characters.",
-  exists: "The target folder already exists.",
+  exists: "The target folder already exists and is not empty. You will be asked to confirm before it is emptied.",
+  "exists-empty": "The target folder exists and is empty. It will be reused.",
   "root-missing": "The parent folder does not exist.",
 };

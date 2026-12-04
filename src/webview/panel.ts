@@ -158,6 +158,10 @@ export class ProjectWizardPanel implements WizardHost {
     this.context.subscriptions.push(subscription);
   }
 
+  async confirm(message: string, action: string): Promise<boolean> {
+    return (await vscode.window.showWarningMessage(message, { modal: true }, action)) === action;
+  }
+
   openExternal(url: string): void {
     void vscode.env.openExternal(vscode.Uri.parse(url));
   }

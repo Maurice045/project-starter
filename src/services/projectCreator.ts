@@ -1,4 +1,4 @@
-import { mkdir, rm, stat } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import type { CreateProjectRequest, ProgressStepId, ProgressUpdate, ResourceSelection } from "../protocol.js";
 import { createAppwriteProject, finalizeLocalAppwriteConfig, loadAppwriteSnapshot } from "./appwriteService.js";
@@ -9,6 +9,7 @@ import { runCommand } from "./cliEnv.js";
 import { readFile } from "node:fs/promises";
 import { applyProjectResources } from "./templatePull.js";
 import { pathExists } from "./fsUtil.js";
+import { clearFolder, prepareEmptyFolder } from "./folders.js";
 import { assertEndpoint, classifyProjectName, resolveProjectDirectory } from "./validation.js";
 
 export type ProgressReporter = (update: ProgressUpdate) => void;
@@ -32,6 +33,7 @@ export async function createProject(options: CreateProjectOptions): Promise<Crea
     ? request.rootFolder
     : resolveProjectDirectory(request.rootFolder, request.projectName);
   let directoryCreated = false;
+  let directoryReused = false;
   let appwriteCreated = false;
   let failedStep: ProgressStepId = "prepare";
 
@@ -44,9 +46,9 @@ export async function createProject(options: CreateProjectOptions): Promise<Crea
         throw new Error("The existing project was not found.");
       }
     } else {
-      await assertTargetAvailable(projectPath);
-      await mkdir(projectPath);
-      directoryCreated = true;
+      const prepared = await prepareEmptyFolder(projectPath);
+      directoryCreated = !prepared.reused;
+      directoryReused = prepared.reused;
     }
     onProgress({ step: "prepare", status: "done", message: projectPath });
 
@@ -152,9 +154,13 @@ export async function createProject(options: CreateProjectOptions): Promise<Crea
       message: formatCommandError(error),
     });
     let rolledBack = false;
-    if (directoryCreated) {
+    if (directoryCreated || directoryReused) {
       try {
-        await rm(projectPath, { recursive: true, force: true });
+        if (directoryCreated) {
+          await rm(projectPath, { recursive: true, force: true });
+        } else {
+          await clearFolder(projectPath);
+        }
         rolledBack = true;
       } catch {
         rolledBack = false;
@@ -276,19 +282,6 @@ async function linkAppwriteProject(
     endpoint: assertEndpoint(created.endpoint || snapshot.endpoint),
     organizationId: created.organizationId || request.appwrite.organizationId,
   };
-}
-
-async function assertTargetAvailable(projectPath: string): Promise<void> {
-  try {
-    await stat(projectPath);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") {
-      return;
-    }
-    throw error;
-  }
-  throw new Error("The target folder already exists.");
 }
 
 function throwIfAborted(signal: AbortSignal): void {

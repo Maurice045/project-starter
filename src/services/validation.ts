@@ -7,7 +7,7 @@ const GITHUB_OWNER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const REPO_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 const UNSAFE_REMOTE_PATTERN = /[\s"'\\;|&$<>`]/;
 
-export function classifyProjectName(projectName: string): Exclude<NameValidationCode, "exists" | "root-missing"> {
+export function classifyProjectName(projectName: string): Exclude<NameValidationCode, "exists" | "exists-empty" | "root-missing"> {
   const trimmed = projectName.trim();
   if (trimmed.length === 0) {
     return "empty";

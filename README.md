@@ -41,6 +41,10 @@ Compare your local `appwrite.config.json` with the remote Appwrite project and a
 - Initializes Git locally, connects an existing remote, or creates a public or private GitHub repository and pushes `main`.
 - Opens the finished project in a new window and keeps it in the sidebar.
 
+## Existing folders
+
+A folder that already exists is not an error. If it is **empty**, it is reused. If it is **not empty**, the wizard asks for confirmation first, lists what is in it, and empties it before it is reused. Declining leaves the folder untouched. This applies to the project folder, and to the `sites/<id>` and `functions/<id>` folders when you add a site or function. If a project cannot be created, a reused folder is emptied again and a new one is removed.
+
 ## Deleting a site or function
 
 Use the trash icon next to a site or function in the sidebar, or **Delete…** on its details page. Choose **Local only** (removes it from `appwrite.config.json` and deletes its folder), **Remote only** (deletes it from Appwrite and keeps the files), or **Both**. Every delete asks for confirmation first. With **Both**, Appwrite goes first, so a failure there keeps your local copy.

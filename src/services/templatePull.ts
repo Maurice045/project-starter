@@ -5,6 +5,7 @@ import type { ResourceSelection, ScaffoldSelection, SiteTemplateOption } from ".
 import { serializeConfig } from "./appwriteConfig.js";
 import { runCommand } from "./cliEnv.js";
 import { quoteEnv } from "./envFiles.js";
+import { folderState } from "./folders.js";
 import { pathExists } from "./fsUtil.js";
 import { loadTemplateCatalog } from "./templateCatalog.js";
 import { asRecord } from "./jsonOutput.js";
@@ -162,8 +163,9 @@ async function materializeResource(options: {
     throw new Error(`ID '${options.selection.id}' already exists in appwrite.config.json.`);
   }
   const destination = resourceDirectory(options.projectPath, options.kind, options.selection);
-  if (await pathExists(destination)) {
-    throw new Error(`The folder ${path.relative(options.projectPath, destination)} already exists.`);
+  const destinationState = await folderState(destination);
+  if (destinationState !== "missing" && destinationState !== "empty") {
+    throw new Error(`The folder ${path.relative(options.projectPath, destination)} already exists and is not empty.`);
   }
   if (options.selection.setup === "template") {
     await pullTemplateResource(options.kind, options.selection, destination, options.catalog, options.context, options.signal);

@@ -233,7 +233,7 @@ function nameHint(session: WizardSession): HTMLElement {
     return el("p", { className: "hint", text: "Slug, at most 36 characters. This also becomes the folder name." });
   }
   const message = el("p", {
-    className: validation.code === "ok" ? "hint ok" : "hint error",
+    className: validation.code === "ok" || validation.code === "exists-empty" ? "hint ok" : validation.code === "exists" ? "hint warn" : "hint error",
     text: validation.message,
   });
   const fix = nameFix(session, validation.code);

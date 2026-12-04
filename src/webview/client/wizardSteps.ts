@@ -42,7 +42,7 @@ export function stepReason(session: WizardSession, screen: WizardScreen): string
     if (!session.form.rootFolder.trim()) {
       return "Choose a parent folder.";
     }
-    if (!session.validation || session.validation.code !== "ok") {
+    if (!session.validation || !["ok", "exists-empty", "exists"].includes(session.validation.code)) {
       return session.validation?.message || "Check the project name.";
     }
     return "";

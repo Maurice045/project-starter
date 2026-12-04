@@ -7,6 +7,7 @@ import { loadGithubSnapshot } from "../services/gitService.js";
 import { createProject } from "../services/projectCreator.js";
 import { parseCreateRequest } from "../services/requestParser.js";
 import { loadTemplateCatalog } from "../services/templateCatalog.js";
+import { clearFolder, describeFolder, folderState } from "../services/folders.js";
 import { firstFreeName, fixAction, isFixId } from "../services/fixes.js";
 import { classifyProjectName, resolveProjectDirectory, validationResult } from "../services/validation.js";
 
@@ -43,6 +44,7 @@ export interface WizardHost {
   openProject(projectPath: string): Promise<void>;
   runInTerminal(title: string, command: string, onClosed: () => void): void;
   openExternal(url: string): void;
+  confirm(message: string, action: string): Promise<boolean>;
 }
 
 export async function handleWizardMessage(host: WizardHost, message: unknown): Promise<void> {
@@ -188,12 +190,40 @@ async function validateName(
     return;
   }
   const projectPath = resolveProjectDirectory(rootFolder, projectName);
-  try {
-    await stat(projectPath);
-    host.post({ type: "validation", payload: validationResult("exists", projectPath) });
-  } catch {
-    host.post({ type: "validation", payload: validationResult("ok", projectPath) });
+  const state = await folderState(projectPath);
+  const folderCode = state === "missing" ? "ok" : state === "empty" ? "exists-empty" : "exists";
+  host.post({ type: "validation", payload: validationResult(folderCode, projectPath) });
+}
+
+/** Asks once before folders that are not empty are emptied for reuse. Returns false when the user declines. */
+async function confirmAndEmptyFolders(host: WizardHost, request: CreateProjectRequest): Promise<boolean> {
+  const candidates = request.intent === "create"
+    ? [resolveProjectDirectory(request.rootFolder, request.projectName)]
+    : [
+      request.scaffold.site.setup !== "skip" ? path.join(request.rootFolder, "sites", request.scaffold.site.id) : "",
+      request.scaffold.function.setup !== "skip" ? path.join(request.rootFolder, "functions", request.scaffold.function.id) : "",
+    ].filter((directory) => directory.length > 0);
+  const filled: Array<{ directory: string; count: number; sample: string[] }> = [];
+  for (const directory of candidates) {
+    if ((await folderState(directory)) === "filled") {
+      filled.push({ directory, ...(await describeFolder(directory)) });
+    }
   }
+  if (filled.length === 0) {
+    return true;
+  }
+  const lines = filled.map((item) => `${item.directory} (${item.count} items, for example ${item.sample.join(", ")})`);
+  const confirmed = await host.confirm(
+    `${filled.length === 1 ? "This folder is" : "These folders are"} not empty and will be emptied before it is reused. This cannot be undone.\n\n${lines.join("\n")}`,
+    "Empty and continue",
+  );
+  if (!confirmed) {
+    return false;
+  }
+  for (const item of filled) {
+    await clearFolder(item.directory);
+  }
+  return true;
 }
 
 async function runCreate(host: WizardHost, payload: CreateProjectRequest): Promise<void> {
@@ -201,6 +231,10 @@ async function runCreate(host: WizardHost, payload: CreateProjectRequest): Promi
     return;
   }
   const request = parseCreateRequest(payload);
+  if (!(await confirmAndEmptyFolders(host, request))) {
+    host.post({ type: "failed", message: "Creation cancelled: the existing folder was left as it is." });
+    return;
+  }
   const signal = host.beginCreate();
   try {
     const created = await createProject({
