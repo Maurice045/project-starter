@@ -107,6 +107,7 @@ function renderResourceBlock(options: {
   section.append(field("ID", textInput(options.idField, options.id, "Defaults to the project name")));
   section.append(field("Custom domain (optional)", textInput(options.domainField, options.domain, "app.example.com")));
   section.append(el("p", { className: "hint", text: "Attached after the push, so choose to push on the last step. Point a CNAME record for the domain at your Appwrite project's endpoint host first." }));
+  section.append(el("hr", { className: "separator" }));
   const method = options.method === "empty" || options.method === "git" ? options.method : "template";
   section.append(radios(options.methodField, [
     ["template", "Create from a template"],

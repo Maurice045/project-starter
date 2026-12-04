@@ -256,3 +256,9 @@ button:disabled {
 code {
   font-family: var(--vscode-editor-font-family);
 }
+
+.separator {
+  border: 0;
+  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+  margin: 20px 0;
+}
