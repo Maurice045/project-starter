@@ -43,6 +43,20 @@ export class DetailsPanel {
     await DetailsPanel.current.open(view);
   }
 
+  /** Called after a site or function was deleted: leave its details page if it is open. */
+  static resourceDeleted(projectPath: string, group: "sites" | "functions", id: string): void {
+    const panel = DetailsPanel.current;
+    if (!panel) {
+      return;
+    }
+    const view = panel.view;
+    if (view.kind === "resource" && view.projectPath === projectPath && view.group === group && view.id === id) {
+      void panel.open({ kind: "project", projectPath });
+    } else if (view.projectPath === projectPath) {
+      void panel.paint();
+    }
+  }
+
   private async open(view: View): Promise<void> {
     if (view.kind === "align" && !(this.view.kind === "align" && this.view.projectPath === view.projectPath)) {
       this.returnTo = this.view.kind !== "align" && this.view.projectPath === view.projectPath
@@ -109,6 +123,10 @@ export class DetailsPanel {
     }
     if (navigation && typeof navigation === "object" && navigation.type === "openResource") {
       await this.open({ kind: "resource", projectPath: view.projectPath, group: navigation.group, id: navigation.id });
+      return;
+    }
+    if (navigation && typeof navigation === "object" && navigation.type === "delete") {
+      await vscode.commands.executeCommand("projectCreator.deleteResource", { projectPath: view.projectPath, group: navigation.group, id: navigation.id });
       return;
     }
     if (navigation && typeof navigation === "object" && navigation.type === "add") {
@@ -213,7 +231,7 @@ async function handle(mode: DetailsMode, message: unknown): Promise<void> {
   }
 }
 
-function readNavigation(message: unknown): "back" | "openWindow" | { type: "openResource"; group: "sites" | "functions"; id: string } | { type: "add"; kind: "site" | "function" } | undefined {
+function readNavigation(message: unknown): "back" | "openWindow" | { type: "openResource"; group: "sites" | "functions"; id: string } | { type: "add"; kind: "site" | "function" } | { type: "delete"; group: "sites" | "functions"; id: string } | undefined {
   if (!message || typeof message !== "object" || !("type" in message)) {
     return undefined;
   }
@@ -226,6 +244,9 @@ function readNavigation(message: unknown): "back" | "openWindow" | { type: "open
   }
   if (record.type === "openResource" && (record.group === "sites" || record.group === "functions") && typeof record.id === "string") {
     return { type: "openResource", group: record.group, id: record.id };
+  }
+  if (record.type === "delete" && (record.group === "sites" || record.group === "functions") && typeof record.id === "string") {
+    return { type: "delete", group: record.group, id: record.id };
   }
   if (record.type === "add" && (record.kind === "site" || record.kind === "function")) {
     return { type: "add", kind: record.kind };

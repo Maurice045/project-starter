@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as vscode from "vscode";
 import type { WizardPreset } from "./protocol.js";
+import { deleteResource, type DeleteScope } from "./services/resourceDelete.js";
+import { formatCommandError } from "./services/errors.js";
 import { DetailsPanel } from "./details/detailsPanel.js";
 import { CreatedProjectStore, CreatedProjectsTree, GroupNode, PROJECTS_VIEW_ID, ProjectNode, ResourceNode } from "./sidebar/projectTree.js";
 import { ProjectWizardPanel } from "./webview/panel.js";
@@ -83,6 +85,40 @@ export function activate(context: vscode.ExtensionContext): void {
         id: item.resource.id,
       }, () => projectsTree.refresh());
     }),
+    vscode.commands.registerCommand("projectCreator.deleteResource", async (item: unknown) => {
+      const target = readResourceTarget(item);
+      if (!target) {
+        return;
+      }
+      const label = target.group === "sites" ? "site" : "function";
+      const picked = await vscode.window.showQuickPick<{ label: string; description: string; scope: DeleteScope }>([
+        { label: "Local only", description: `Remove ${label} ${target.id} from appwrite.config.json and delete its folder`, scope: "local" },
+        { label: "Remote only", description: `Delete ${label} ${target.id} from Appwrite and keep the local files`, scope: "remote" },
+        { label: "Both", description: "Delete it from Appwrite and from this project", scope: "both" },
+      ], { title: `Delete ${label} ${target.id}`, placeHolder: "Where should it be deleted?" });
+      if (!picked) {
+        return;
+      }
+      const confirmed = await vscode.window.showWarningMessage(
+        `Delete ${label} "${target.id}" (${picked.label.toLowerCase()})? This cannot be undone.`,
+        { modal: true },
+        "Delete",
+      );
+      if (confirmed !== "Delete") {
+        return;
+      }
+      try {
+        const message = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: `Deleting ${label} ${target.id}` },
+          () => deleteResource({ projectPath: target.projectPath, group: target.group, id: target.id, scope: picked.scope }),
+        );
+        projectsTree.refresh();
+        DetailsPanel.resourceDeleted(target.projectPath, target.group, target.id);
+        void vscode.window.showInformationMessage(message);
+      } catch (error) {
+        void vscode.window.showErrorMessage(formatCommandError(error));
+      }
+    }),
     vscode.commands.registerCommand("projectCreator.removeProject", async (item: unknown) => {
       const projectPath = readProjectPath(item);
       if (!projectPath) {
@@ -119,6 +155,19 @@ function readLinkedProject(projectPath: string): { projectName: string; projectI
   } catch {
     return fallback;
   }
+}
+
+function readResourceTarget(item: unknown): { projectPath: string; group: "sites" | "functions"; id: string } | undefined {
+  if (item instanceof ResourceNode) {
+    return { projectPath: item.projectPath, group: item.group, id: item.resource.id };
+  }
+  if (item && typeof item === "object" && "projectPath" in item && "group" in item && "id" in item) {
+    const { projectPath, group, id } = item as { projectPath: unknown; group: unknown; id: unknown };
+    if (typeof projectPath === "string" && typeof id === "string" && (group === "sites" || group === "functions")) {
+      return { projectPath, group, id };
+    }
+  }
+  return undefined;
 }
 
 function readProjectPath(item: unknown): string | undefined {

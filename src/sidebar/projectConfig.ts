@@ -73,6 +73,18 @@ export async function updateResourceSettings(
   await writeConfig(projectPath, config);
 }
 
+/** Removes a site or function from appwrite.config.json and returns its configured folder ("" when none). */
+export async function removeResourceFromConfig(projectPath: string, kind: "sites" | "functions", id: string): Promise<string> {
+  const config = await readConfig(projectPath);
+  const list = Array.isArray(config[kind]) ? config[kind] as Array<Record<string, unknown>> : [];
+  const resource = list.find((item) => item.$id === id);
+  if (resource) {
+    config[kind] = list.filter((item) => item !== resource);
+    await writeConfig(projectPath, config);
+  }
+  return text(resource?.path);
+}
+
 async function resources(projectPath: string, value: unknown): Promise<ResourceSummary[]> {
   if (!Array.isArray(value)) {
     return [];

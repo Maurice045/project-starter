@@ -41,6 +41,10 @@ Compare your local `appwrite.config.json` with the remote Appwrite project and a
 - Initializes Git locally, connects an existing remote, or creates a public or private GitHub repository and pushes `main`.
 - Opens the finished project in a new window and keeps it in the sidebar.
 
+## Deleting a site or function
+
+Use the trash icon next to a site or function in the sidebar, or **Delete…** on its details page. Choose **Local only** (removes it from `appwrite.config.json` and deletes its folder), **Remote only** (deletes it from Appwrite and keeps the files), or **Both**. Every delete asks for confirmation first. With **Both**, Appwrite goes first, so a failure there keeps your local copy.
+
 ## Requirements
 
 - VS Code 1.90 or newer, or another editor based on VS Code.
