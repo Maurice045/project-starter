@@ -2,7 +2,7 @@
   "name": "project-starter",
   "displayName": "Project Starter: for Appwrite & Github Projects",
   "description": "A project starter to quickly create, connect, or manage projects. Create or connect Appwrite projects, sites, and functions. Load Appwrite and GitHub setups from catalog templates and GitHub repositories, without the use of annoying terminal commands.",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "publisher": "code045",
   "license": "MIT",
   "repository": {

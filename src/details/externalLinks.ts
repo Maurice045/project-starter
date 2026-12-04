@@ -24,7 +24,7 @@ export function appwriteConsoleUrl(endpoint: string, projectId: string): string 
   if (!APPWRITE_PROJECT_ID.test(id)) {
     return "";
   }
-  return `${consoleOrigin(endpoint)}/console/project-${id}`;
+  return `${consoleOrigin(endpoint)}/projects/project-${id}`;
 }
 
 function consoleOrigin(endpoint: string): string {
