@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { createAppwriteProject, loadAppwriteSnapshot } from "../services/appwriteService.js";
 import { cloneRepository, configureGitRepository } from "../services/gitService.js";
-import { updateProjectName, updateResourceSettings } from "../sidebar/projectConfig.js";
+import { updateGitSettings, updateProjectName, updateResourceSettings } from "../sidebar/projectConfig.js";
 import { applyAlignState, loadAlignState, readAlignActions, renderAlign, renderAlignMessage, type AlignState } from "./alignPanel.js";
 import { renderDetails } from "./detailsView.js";
 
@@ -217,6 +217,13 @@ async function handle(mode: DetailsMode, message: unknown): Promise<void> {
     config.endpoint = created.endpoint;
     config.organizationId = created.organizationId;
     await writeFile(configPath, `${JSON.stringify(config, null, 4)}\n`, "utf8");
+    return;
+  }
+  if (record.type === "saveGitSettings" && mode.kind === "resource") {
+    await updateGitSettings(mode.projectPath, mode.group, mode.id, {
+      rootDirectory: text(record.rootDirectory),
+      entrypoint: text(record.entrypoint),
+    });
     return;
   }
   if (record.type === "saveResource" && mode.kind === "resource") {

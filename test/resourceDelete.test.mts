@@ -30,3 +30,19 @@ test("deleting locally removes the config entry and the folder but keeps the oth
 test("an invalid id is rejected before anything is touched", async () => {
   await assert.rejects(deleteResource({ projectPath: "/p", group: "sites", id: "../x", scope: "local" }));
 });
+
+test("git deploy settings are saved only for git-linked resources", async () => {
+  const { updateGitSettings } = await import("../src/sidebar/projectConfig.ts");
+  const project = await mkdtemp(path.join(tmpdir(), "git-settings-"));
+  await writeFile(path.join(project, "appwrite.config.json"), JSON.stringify({
+    functions: [{ $id: "api", providerRepositoryId: "repo", entrypoint: "main.js", providerRootDirectory: "./" }],
+    sites: [{ $id: "web" }],
+  }));
+  await updateGitSettings(project, "functions", "api", { rootDirectory: "apps/api", entrypoint: "src/main.ts" });
+  const config = JSON.parse(await readFile(path.join(project, "appwrite.config.json"), "utf8")) as { functions: Array<Record<string, unknown>> };
+  assert.equal(config.functions[0].providerRootDirectory, "apps/api");
+  assert.equal(config.functions[0].entrypoint, "src/main.ts");
+  await assert.rejects(updateGitSettings(project, "functions", "api", { rootDirectory: "../x", entrypoint: "a" }), /inside the repository/);
+  await assert.rejects(updateGitSettings(project, "functions", "api", { rootDirectory: "./", entrypoint: "" }), /entrypoint/);
+  await assert.rejects(updateGitSettings(project, "sites", "web", { rootDirectory: "./", entrypoint: "" }), /not linked/);
+});

@@ -149,7 +149,15 @@ function resourcePage(settings: ProjectSettings, group: "sites" | "functions", i
     ? `${field("Name", input("name", resource.name))}${field("Output directory", input("outputDirectory", resource.outputDirectory))}${field("Fallback file", input("fallbackFile", resource.fallbackFile))}${grid(field("Install command", input("installCommand", resource.installCommand)), field("Build command", input("buildCommand", resource.buildCommand)))}`
     : `${field("Name", input("name", resource.name))}${field("Command", input("command", resource.command))}`;
   const gitRemote = resource.gitRemote || settings.gitRemote;
-  return `<main><header class="page-head"><div><p class="eyebrow">${kind}</p><h1>${escapeText(resource.name)}</h1></div><div class="head-actions"><button class="secondary" type="button" data-action="openWindow">Open in new window</button><button class="secondary" type="button" data-action="delete" data-group="${group}" data-id="${escapeAttr(resource.id)}">Delete…</button><button class="secondary" type="button" data-action="back">Back</button></div></header>${linksCard(settings, gitRemote)}<form class="card" data-type="saveResource"><h2>Settings</h2>${fields}<dl class="facts"><div><dt>ID</dt><dd><code>${escapeText(resource.id)}</code></dd></div></dl><div class="actions"><button type="button" data-action="send">Save</button></div></form>${gitInfo(resource)}</main>`;
+  return `<main><header class="page-head"><div><p class="eyebrow">${kind}</p><h1>${escapeText(resource.name)}</h1></div><div class="head-actions"><button class="secondary" type="button" data-action="openWindow">Open in new window</button><button class="secondary" type="button" data-action="delete" data-group="${group}" data-id="${escapeAttr(resource.id)}">Delete…</button><button class="secondary" type="button" data-action="back">Back</button></div></header>${linksCard(settings, gitRemote)}<form class="card" data-type="saveResource"><h2>Settings</h2>${fields}<dl class="facts"><div><dt>ID</dt><dd><code>${escapeText(resource.id)}</code></dd></div></dl><div class="actions"><button type="button" data-action="send">Save</button></div></form>${gitSettingsForm(resource, group)}${gitInfo(resource)}</main>`;
+}
+
+function gitSettingsForm(resource: ResourceSummary, group: "sites" | "functions"): string {
+  if (!resource.providerRepositoryId) {
+    return "";
+  }
+  const entrypoint = group === "functions" ? field("Entrypoint", input("entrypoint", resource.entrypoint, "src/main.js")) : "";
+  return `<form class="card" data-type="saveGitSettings"><div class="card-head"><h2>Git deploy settings</h2></div>${field("Root directory", input("rootDirectory", resource.providerRootDirectory, "./"))}${entrypoint}<p class="hint">Saved to appwrite.config.json. This resource deploys through Git, so the change takes effect with the next Git deployment.</p><div class="actions"><button type="button" data-action="send">Save Git settings</button></div></form>`;
 }
 
 function linksCard(settings: ProjectSettings, gitRemote: string): string {

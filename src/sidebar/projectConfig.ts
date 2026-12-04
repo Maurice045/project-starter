@@ -11,6 +11,7 @@ export interface ResourceSummary {
   installCommand: string;
   buildCommand: string;
   command: string;
+  entrypoint: string;
   providerRepositoryId: string;
   providerOwner: string;
   providerBranch: string;
@@ -85,6 +86,38 @@ export async function removeResourceFromConfig(projectPath: string, kind: "sites
   return text(resource?.path);
 }
 
+/** Sets the root directory (and, for functions, the entrypoint) of a Git-linked site or function in appwrite.config.json. */
+export async function updateGitSettings(
+  projectPath: string,
+  kind: "sites" | "functions",
+  id: string,
+  fields: { rootDirectory: string; entrypoint: string },
+): Promise<void> {
+  const rootDirectory = fields.rootDirectory.trim() || "./";
+  if (rootDirectory.split(/[\\/]/).includes("..") || rootDirectory.startsWith("/")) {
+    throw new Error("Use a root directory inside the repository, for example ./ or apps/web.");
+  }
+  const entrypoint = fields.entrypoint.trim();
+  if (kind === "functions" && !entrypoint) {
+    throw new Error("Enter an entrypoint, for example src/main.js.");
+  }
+  const config = await readConfig(projectPath);
+  const list = Array.isArray(config[kind]) ? config[kind] as Array<Record<string, unknown>> : [];
+  const resource = list.find((item) => item.$id === id);
+  if (!resource) {
+    throw new Error(`Resource ${id} was not found.`);
+  }
+  if (text(resource.providerRepositoryId).length === 0) {
+    throw new Error("This resource is not linked to a Git repository.");
+  }
+  resource.providerRootDirectory = rootDirectory;
+  if (kind === "functions") {
+    resource.entrypoint = entrypoint;
+  }
+  config[kind] = list;
+  await writeConfig(projectPath, config);
+}
+
 async function resources(projectPath: string, value: unknown): Promise<ResourceSummary[]> {
   if (!Array.isArray(value)) {
     return [];
@@ -114,6 +147,7 @@ async function resources(projectPath: string, value: unknown): Promise<ResourceS
       installCommand: text(record.installCommand),
       buildCommand: text(record.buildCommand),
       command: text(record.commands),
+      entrypoint: text(record.entrypoint),
       providerRepositoryId,
       providerOwner,
       providerBranch,
