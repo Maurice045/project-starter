@@ -2,9 +2,33 @@
 
 A project starter to quickly create, connect, or manage projects in VS Code or another editor based on VS Code. Create or connect Appwrite projects, sites, and functions. Load Appwrite and GitHub setups from catalog templates and GitHub repositories, without the use of annoying terminal commands.
 
+### New project wizard
+
+Choose the folder and project name, and decide whether to connect Git and Appwrite.
+
 ![New project wizard](images/wizard.png)
 
+### Site creation
+
+Create an Appwrite site from a catalog template, an empty folder, or a cloned Git repository.
+
+![Site creation](images/site.png)
+
+### Function creation
+
+Create an Appwrite function from a catalog template, an empty folder, or a cloned Git repository, and pick its runtime.
+
+![Function creation](images/function.png)
+
+### Project details
+
+See the Appwrite project, sites, functions, and Git repository of a project at a glance.
+
 ![Project details](images/project-details.png)
+
+### Align Appwrite config
+
+Compare your local `appwrite.config.json` with the remote Appwrite project and apply the differences.
 
 ![Align Appwrite config](images/align.png)
 
