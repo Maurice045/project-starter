@@ -84,4 +84,4 @@ For a new Appwrite project, the extension tries `appwrite projects create` and t
 
 Search for **Project Starter: for Appwrite & Github Projects** in the Extensions view. VS Code and editors based on it install this extension from Open VSX.
 
-To install a packaged file, run **Extensions: Install from VSIX…** and choose `project-starter-0.2.6.vsix`. Reload the window after installation.
+To install a packaged file, run **Extensions: Install from VSIX…** and choose `project-starter-x.x.x.vsix`. Reload the window after installation.
