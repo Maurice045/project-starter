@@ -91,6 +91,16 @@ export function normalizeDomain(value: string): string {
   return domain;
 }
 
+/** Turns free text into a valid project name: lowercase letters, numbers and single hyphens, at most 36 characters. */
+export function slugifyName(value: string, maxLength = 36): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, maxLength)
+    .replace(/-+$/, "");
+}
+
 export function gitTagFromRemoteOutput(pattern: string, output: string): string {
   for (const line of output.split("\n")) {
     const fields = line.trim().split(/\s+/);

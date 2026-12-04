@@ -1,4 +1,5 @@
-import { stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
+import path from "node:path";
 import type { CreateProjectRequest, HostToWebview, ProgressStepId, WebviewToHost, WizardPreset } from "../protocol.js";
 import { loadAppwriteSnapshot } from "../services/appwriteService.js";
 import { formatCommandError, ProjectCreateError } from "../services/errors.js";
@@ -6,6 +7,7 @@ import { loadGithubSnapshot } from "../services/gitService.js";
 import { createProject } from "../services/projectCreator.js";
 import { parseCreateRequest } from "../services/requestParser.js";
 import { loadTemplateCatalog } from "../services/templateCatalog.js";
+import { firstFreeName, fixAction, isFixId } from "../services/fixes.js";
 import { classifyProjectName, resolveProjectDirectory, validationResult } from "../services/validation.js";
 
 const INCOMING_TYPES = new Set([
@@ -14,6 +16,7 @@ const INCOMING_TYPES = new Set([
   "validateName",
   "refreshAppwrite",
   "refreshGithub",
+  "fix",
   "create",
   "cancel",
 ]);
@@ -38,6 +41,8 @@ export interface WizardHost {
   cancelCreate(): void;
   pickFolder(): Promise<string | undefined>;
   openProject(projectPath: string): Promise<void>;
+  runInTerminal(title: string, command: string, onClosed: () => void): void;
+  openExternal(url: string): void;
 }
 
 export async function handleWizardMessage(host: WizardHost, message: unknown): Promise<void> {
@@ -61,6 +66,9 @@ export async function handleWizardMessage(host: WizardHost, message: unknown): P
     case "refreshGithub":
       host.post({ type: "github", payload: await loadGithubSnapshot() });
       return;
+    case "fix":
+      await runFix(host, message);
+      return;
     case "cancel":
       host.cancelCreate();
       return;
@@ -70,6 +78,54 @@ export async function handleWizardMessage(host: WizardHost, message: unknown): P
     default:
       return;
   }
+}
+
+async function runFix(host: WizardHost, message: Extract<WebviewToHost, { type: "fix" }>): Promise<void> {
+  if (message.fix === "createRoot") {
+    const root = (message.rootFolder ?? "").trim();
+    if (!root || !path.isAbsolute(root)) {
+      host.post({ type: "validation", payload: { ...validationResult("root-missing"), message: "Enter an absolute path for the parent folder first." } });
+      return;
+    }
+    try {
+      await mkdir(root, { recursive: true });
+      host.post({ type: "folderPicked", path: root });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "unknown error";
+      host.post({ type: "validation", payload: { ...validationResult("root-missing"), message: `The folder could not be created: ${reason}` } });
+    }
+    return;
+  }
+  if (message.fix === "freeName") {
+    const root = (message.rootFolder ?? "").trim();
+    const name = (message.projectName ?? "").trim();
+    if (!root || classifyProjectName(name) !== "ok") {
+      return;
+    }
+    const exists = async (candidate: string): Promise<boolean> => stat(path.join(root, candidate)).then(() => true, () => false);
+    const candidate = await firstFreeName(name, exists);
+    host.post({ type: "nameFixed", name: candidate });
+    return;
+  }
+  if (!isFixId(message.fix)) {
+    return;
+  }
+  const action = fixAction(message.fix, process.platform);
+  if (action.kind === "url") {
+    host.openExternal(action.url);
+    return;
+  }
+  const refresh = async (): Promise<void> => {
+    if (message.fix.startsWith("appwrite")) {
+      host.post({ type: "appwrite", payload: await loadAppwriteSnapshot() });
+      host.post({ type: "catalog", payload: await loadTemplateCatalog() });
+    } else {
+      host.post({ type: "github", payload: await loadGithubSnapshot() });
+    }
+  };
+  host.runInTerminal(action.title, action.command, () => {
+    void refresh();
+  });
 }
 
 async function sendInit(host: WizardHost): Promise<void> {

@@ -1,4 +1,5 @@
 import type { HostToWebview, ProgressStepId } from "../../protocol.js";
+import { slugifyName } from "../../services/templateModel.js";
 import { renderForm, selectedProject } from "./renderForm.js";
 import { stepReason, wizardScreens } from "./wizardSteps.js";
 import { renderProgress } from "./renderProgress.js";
@@ -47,7 +48,7 @@ root.addEventListener("click", (event) => {
   if (!(action instanceof HTMLElement)) {
     return;
   }
-  handleAction(action.dataset.action ?? "");
+  handleAction(action.dataset.action ?? "", action.dataset.fix ?? "");
 });
 
 root.addEventListener("input", (event) => {
@@ -77,7 +78,21 @@ function paint(): void {
   restoreFocus(focusId, selection);
 }
 
-function handleAction(action: string): void {
+function handleAction(action: string, fix = ""): void {
+  if (action === "fixName") {
+    assignText("projectName", slugifyName(session.form.projectName));
+    paint();
+    return;
+  }
+  if (action === "fix") {
+    vscode.postMessage({
+      type: "fix",
+      fix,
+      rootFolder: session.form.rootFolder.trim(),
+      projectName: session.form.projectName.trim(),
+    });
+    return;
+  }
   if (action === "pickFolder") {
     vscode.postMessage({ type: "pickFolder" });
     return;
@@ -251,6 +266,10 @@ function applyHostMessage(message: HostToWebview | undefined): void {
     ensureDefaults();
     session.phase = "form";
     scheduleValidation();
+    return;
+  }
+  if (message.type === "nameFixed") {
+    assignText("projectName", message.name);
     return;
   }
   if (message.type === "folderPicked") {

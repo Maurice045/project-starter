@@ -144,6 +144,24 @@ export class ProjectWizardPanel implements WizardHost {
     });
   }
 
+  runInTerminal(title: string, command: string, onClosed: () => void): void {
+    const terminal = vscode.window.createTerminal({ name: title });
+    terminal.show();
+    // The terminal closes itself after a successful run, which triggers the refresh. On failure it stays open.
+    terminal.sendText(process.platform === "win32" ? command : `${command} && exit`);
+    const subscription = vscode.window.onDidCloseTerminal((closed) => {
+      if (closed === terminal) {
+        subscription.dispose();
+        onClosed();
+      }
+    });
+    this.context.subscriptions.push(subscription);
+  }
+
+  openExternal(url: string): void {
+    void vscode.env.openExternal(vscode.Uri.parse(url));
+  }
+
   private async onMessage(message: unknown): Promise<void> {
     try {
       await handleWizardMessage(this, message);

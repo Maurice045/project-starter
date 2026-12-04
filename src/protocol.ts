@@ -210,6 +210,7 @@ export interface CreateProjectRequest {
 export type HostToWebview =
   | { type: "init"; payload: InitPayload }
   | { type: "folderPicked"; path: string }
+  | { type: "nameFixed"; name: string }
   | { type: "validation"; payload: NameValidation }
   | { type: "appwrite"; payload: AppwriteSnapshot }
   | { type: "catalog"; payload: TemplateCatalog }
@@ -225,6 +226,7 @@ export type WebviewToHost =
   | { type: "validateName"; rootFolder: string; projectName: string; intent: "create" | "add" }
   | { type: "refreshAppwrite" }
   | { type: "refreshGithub" }
+  | { type: "fix"; fix: "appwriteInstall" | "appwriteLogin" | "githubInstall" | "githubLogin" | "createRoot" | "freeName"; rootFolder?: string; projectName?: string }
   | { type: "create"; payload: CreateProjectRequest }
   | { type: "cancel" };
 

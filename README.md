@@ -54,7 +54,12 @@ Use the trash icon next to a site or function in the sidebar, or **Delete…** o
 
 On macOS and Linux the extension adds `/opt/homebrew/bin` and `/usr/local/bin` to the path used by the extension host, so Homebrew installs of `git`, `gh`, and `appwrite` are found.
 
-A missing CLI or a missing login does not close the wizard. The screen shows the error and you can fix it and try again.
+A missing CLI or a missing login does not close the wizard. The screen shows the error with a button to fix it right there:
+
+- **Install Appwrite CLI / Install GitHub CLI** and **Sign in** open a terminal with the right command. When it finishes, the status refreshes by itself.
+- **Fix the name** turns an invalid project name into a valid slug.
+- **Use a free name** picks `name-2`, `name-3`, … when the folder already exists.
+- **Create the folder** creates a parent folder that does not exist yet.
 
 ## How to use
 

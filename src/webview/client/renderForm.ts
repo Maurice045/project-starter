@@ -119,7 +119,7 @@ function renderProject(session: WizardSession): HTMLElement {
 function renderAppwrite(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
   section.append(el("h2", { text: "Appwrite-project" }));
-  const status = cliStatus(session.appwrite.installed, session.appwrite.loggedIn, session.appwrite.message, session.appwrite.accountName);
+  const status = cliStatus(session.appwrite.installed, session.appwrite.loggedIn, session.appwrite.message, session.appwrite.accountName, "appwrite");
   if (status) {
     section.append(status);
   }
@@ -149,7 +149,7 @@ function renderAppwrite(session: WizardSession): HTMLElement {
 function renderGit(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
   section.append(el("h2", { text: "Git-repository" }));
-  const status = cliStatus(session.github.installed, session.github.loggedIn, session.github.message, "");
+  const status = cliStatus(session.github.installed, session.github.loggedIn, session.github.message, "", "github");
   if (status) {
     section.append(status);
   }
@@ -232,10 +232,35 @@ function nameHint(session: WizardSession): HTMLElement {
   if (!validation || session.form.projectName.trim().length === 0) {
     return el("p", { className: "hint", text: "Slug, at most 36 characters. This also becomes the folder name." });
   }
-  return el("p", {
+  const message = el("p", {
     className: validation.code === "ok" ? "hint ok" : "hint error",
     text: validation.message,
   });
+  const fix = nameFix(session, validation.code);
+  if (!fix) {
+    return message;
+  }
+  return el("div", {}, message, fix);
+}
+
+function nameFix(session: WizardSession, code: string): HTMLElement | undefined {
+  if (session.form.intent === "add") {
+    return undefined;
+  }
+  if (code === "format" || code === "length") {
+    return fixButton("Fix the name", { "data-action": "fixName" });
+  }
+  if (code === "exists") {
+    return fixButton("Use a free name", { "data-action": "fix", "data-fix": "freeName" });
+  }
+  if (code === "root-missing") {
+    return fixButton("Create the folder", { "data-action": "fix", "data-fix": "createRoot" });
+  }
+  return undefined;
+}
+
+function fixButton(text: string, attrs: Record<string, string>): HTMLElement {
+  return el("button", { className: "secondary fix", text, attrs: { type: "button", ...attrs } });
 }
 
 function radios(name: string, choices: Array<[string, string]>, selected: string): HTMLElement {
@@ -312,9 +337,16 @@ function repoOption(repo: GithubRepository, remoteUrl: string): HTMLOptionElemen
   return option;
 }
 
-function cliStatus(installed: boolean, loggedIn: boolean, message: string, accountName: string): HTMLElement | undefined {
+function cliStatus(installed: boolean, loggedIn: boolean, message: string, accountName: string, cli: "appwrite" | "github"): HTMLElement | undefined {
   if (!installed || !loggedIn) {
-    return banner(message || "CLI status is unknown.", "error");
+    const label = cli === "appwrite" ? "Appwrite CLI" : "GitHub CLI";
+    const fix = installed
+      ? fixButton(`Sign in to ${cli === "appwrite" ? "Appwrite" : "GitHub"}`, { "data-action": "fix", "data-fix": `${cli}Login` })
+      : fixButton(`Install ${label}`, { "data-action": "fix", "data-fix": `${cli}Install` });
+    return el("div", {}, banner(message || "CLI status is unknown.", "error"), fix, el("p", {
+      className: "hint",
+      text: "A terminal opens for this. When it finishes the status refreshes by itself; otherwise use Refresh.",
+    }));
   }
   if (accountName) {
     return banner(`Signed in as ${accountName}.`, "info");
