@@ -74,10 +74,17 @@ async function applyRemote(
   if (needsPush(diffs, choices, ["bucket"])) {
     await pushConfig(projectPath, desired, ["push", "bucket", "--force"]);
   }
+  const pushed = new Set<string>();
   for (const diff of diffs) {
     if (choices[diff.id] !== "appwrite" || diff.presence === "remote-only" || diff.appwriteBlocked) {
       continue;
     }
+    // A changed site or function is pushed once, even when several fields were chosen.
+    const key = `${diff.kind}:${diff.resourceId}`;
+    if (pushed.has(key)) {
+      continue;
+    }
+    pushed.add(key);
     if (diff.kind === "site") {
       await cli(["push", "site", "--site-id", diff.resourceId, "--force", "--no-logs", "-A"], projectPath);
     }

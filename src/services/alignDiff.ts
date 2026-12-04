@@ -11,6 +11,8 @@ export interface AlignDiff {
   databaseId: string;
   tableId: string;
   resourceId: string;
+  /** Set when a changed resource is split up: this difference covers one field only. */
+  field?: string;
   appwriteBlocked: boolean;
 }
 
@@ -82,7 +84,9 @@ export function applyConfigChoices(
     if (choices[diff.id] !== "config") {
       continue;
     }
-    if (diff.kind === "database") {
+    if (diff.field !== undefined) {
+      applyField(next, remote, diff, diff.field);
+    } else if (diff.kind === "database") {
       applyDatabase(next, remote, diff);
     } else if (diff.kind === "table") {
       applyWhole(next, remote, diff, "tables", true);
@@ -93,6 +97,45 @@ export function applyConfigChoices(
     }
   }
   return next;
+}
+
+function locate(config: Record<string, unknown>, diff: AlignDiff): Record<string, unknown> | undefined {
+  const sameTable = (item: Record<string, unknown>): boolean => text(item.$id) === diff.tableId && text(item.databaseId) === diff.databaseId;
+  if (diff.kind === "database") {
+    return findById(list(config, "tablesDB"), diff.resourceId);
+  }
+  if (diff.kind === "table") {
+    return list(config, "tables").find((item) => text(item.$id) === diff.resourceId && text(item.databaseId) === diff.databaseId);
+  }
+  if (diff.kind === "column" || diff.kind === "index") {
+    const key = diff.kind === "column" ? "columns" : "indexes";
+    const children = list(config, "tables").find(sameTable)?.[key];
+    return Array.isArray(children) ? children.filter(isRecord).find((item) => text(item.key) === diff.resourceId) : undefined;
+  }
+  return findById(list(config, collectionKey(diff.kind)), diff.resourceId);
+}
+
+function applyField(config: Record<string, unknown>, remote: Record<string, unknown>, diff: AlignDiff, field: string): void {
+  const target = locate(config, diff);
+  const source = locate(remote, diff);
+  if (!target || !source) {
+    return;
+  }
+  if (field === "permissions") {
+    const permissions = readPermissions(source);
+    if (permissions.length > 0) {
+      target.$permissions = permissions;
+    } else {
+      delete target.$permissions;
+    }
+    delete target.permissions;
+    return;
+  }
+  if (canonical(source[field]) === undefined) {
+    delete target[field];
+  } else {
+    target[field] = source[field];
+  }
 }
 
 function applyDatabase(config: Record<string, unknown>, remote: Record<string, unknown>, diff: AlignDiff): void {
@@ -221,17 +264,23 @@ function pushResource(diffs: AlignDiff[], kind: AlignKind, pair: ResourcePair, n
   const name = text(local?.name ?? remote?.name) || resourceId;
   const scope = [databaseId, kind === "column" || kind === "index" ? tableId : ""].filter(Boolean).join("/");
   const gitLinked = text(local?.providerRepositoryId).length > 0 || text(remote?.providerRepositoryId).length > 0;
-  diffs.push({
-    id: `${kind}:${databaseId}:${tableId}:${resourceId}`,
+  const base = {
     kind,
     presence,
     title: scope ? `${scope}/${name}` : name,
-    detail: presence === "changed" ? describe(localSnap, remoteSnap) : alignPresenceText(presence),
     databaseId,
     tableId: kind === "table" ? resourceId : tableId,
     resourceId,
     appwriteBlocked: gitLinked && presence !== "remote-only",
-  });
+  };
+  const id = `${kind}:${databaseId}:${tableId}:${resourceId}`;
+  if (presence !== "changed") {
+    diffs.push({ ...base, id, detail: alignPresenceText(presence) });
+    return;
+  }
+  for (const field of differingKeys(localSnap, remoteSnap)) {
+    diffs.push({ ...base, id: `${id}:${field}`, field, detail: describe(localSnap, remoteSnap, field) });
+  }
 }
 
 function pairResources(
@@ -319,10 +368,15 @@ function stripped(record: Record<string, unknown>): Record<string, unknown> {
   return copy;
 }
 
-function describe(local: Record<string, unknown>, remote: Record<string, unknown>): string {
-  const keys = [...new Set([...Object.keys(local), ...Object.keys(remote)])].sort();
-  return keys
-    .filter((key) => stable(local[key]) !== stable(remote[key]))
+function differingKeys(local: Record<string, unknown>, remote: Record<string, unknown>): string[] {
+  return [...new Set([...Object.keys(local), ...Object.keys(remote)])]
+    .sort()
+    .filter((key) => stable(local[key]) !== stable(remote[key]));
+}
+
+function describe(local: Record<string, unknown>, remote: Record<string, unknown>, only?: string): string {
+  return differingKeys(local, remote)
+    .filter((key) => only === undefined || key === only)
     .map((key) => `${key}: config ${JSON.stringify(local[key] ?? null)} / Appwrite ${JSON.stringify(remote[key] ?? null)}`)
     .join("\n");
 }

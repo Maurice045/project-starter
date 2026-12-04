@@ -102,3 +102,26 @@ test("a git-linked function cannot be pushed from the align action", () => {
   assert.equal(diffs[0]?.appwriteBlocked, true);
   assert.equal(diffs[0]?.presence, "changed");
 });
+
+test("each changed field of a site is its own difference with its own choice", () => {
+  const local = { sites: [{ $id: "web", name: "Web", buildCommand: "npm run build", outputDirectory: "./dist" }] };
+  const remote = { sites: [{ $id: "web", name: "Web", buildCommand: "npm run build:prod", outputDirectory: "./out" }] };
+  const diffs = compareConfigs(local, remote);
+  assert.deepEqual(diffs.map((diff) => diff.field), ["buildCommand", "outputDirectory"]);
+  const updated = applyConfigChoices(local, remote, diffs, {
+    [diffs[0].id]: "config",
+    [diffs[1].id]: "appwrite",
+  });
+  const site = (updated.sites as Array<Record<string, unknown>>)[0];
+  assert.equal(site.buildCommand, "npm run build:prod");
+  assert.equal(site.outputDirectory, "./dist");
+});
+
+test("a field missing in Appwrite is removed from the config when the config should match", () => {
+  const local = { functions: [{ $id: "api", name: "API", timeout: 30 }] };
+  const remote = { functions: [{ $id: "api", name: "API" }] };
+  const diffs = compareConfigs(local, remote);
+  assert.equal(diffs.length, 1);
+  const updated = applyConfigChoices(local, remote, diffs, { [diffs[0].id]: "config" });
+  assert.equal("timeout" in (updated.functions as Array<Record<string, unknown>>)[0], false);
+});

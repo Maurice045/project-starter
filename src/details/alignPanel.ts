@@ -51,7 +51,7 @@ function renderDiff(diff: AlignDiff): string {
     : `<label><input type="radio" name="${escapeAttr(diff.id)}" value="appwrite"> ${labels.appwrite}</label>`;
   const detail = diff.detail.split("\n").map((line) => escapeText(line)).join("<br>");
   const changes = diff.presence === "changed" ? `<p>${detail}</p>` : "";
-  return `<section data-diff="${escapeAttr(diff.id)}"><h3>${escapeText(diff.title)}</h3><p>${escapeText(alignPresenceText(diff.presence))}</p>${changes}<label><input type="radio" name="${escapeAttr(diff.id)}" value="config"> ${labels.config}</label>${appwrite}</section>`;
+  return `<section data-diff="${escapeAttr(diff.id)}"><h3>${escapeText(diff.field ? `${diff.title} · ${diff.field}` : diff.title)}</h3><p>${escapeText(alignPresenceText(diff.presence))}</p>${changes}<label><input type="radio" name="${escapeAttr(diff.id)}" value="config"> ${labels.config}</label>${appwrite}</section>`;
 }
 
 export function renderAlignMessage(message: string, nonce: string, webview: vscode.Webview): string {
