@@ -12,12 +12,12 @@ test("github remotes become repository pages", () => {
 test("appwrite console links follow the endpoint host", () => {
   assert.equal(
     appwriteConsoleUrl("https://fra.cloud.appwrite.io/v1", "demo"),
-    "https://cloud.appwrite.io/projects/project-demo",
+    "https://cloud.appwrite.io/projects/demo",
   );
   assert.equal(
     appwriteConsoleUrl("https://appwrite.example.test/v1", "demo"),
-    "https://appwrite.example.test/projects/project-demo",
+    "https://appwrite.example.test/projects/demo",
   );
-  assert.equal(appwriteConsoleUrl("", "demo"), "https://cloud.appwrite.io/projects/project-demo");
+  assert.equal(appwriteConsoleUrl("", "demo"), "https://cloud.appwrite.io/projects/demo");
   assert.equal(appwriteConsoleUrl("https://cloud.appwrite.io/v1", "../demo"), "");
 });
