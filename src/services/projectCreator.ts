@@ -10,6 +10,7 @@ import { readFile } from "node:fs/promises";
 import { applyProjectResources } from "./templatePull.js";
 import { pathExists } from "./fsUtil.js";
 import { createFirstUser } from "./firstUser.js";
+import { detectRepositoryProject, pullExistingProject } from "./sourceFlows.js";
 import { clearFolder, prepareEmptyFolder } from "./folders.js";
 import { assertEndpoint, classifyProjectName, resolveProjectDirectory } from "./validation.js";
 
@@ -65,17 +66,34 @@ export async function createProject(options: CreateProjectOptions): Promise<Crea
 
     failedStep = "appwrite";
     throwIfAborted(signal);
-    const linked = request.appwrite.mode === "skip"
-      ? { projectId: "", endpoint: "", organizationId: "" }
-      : await linkAppwriteProject(request, signal, () => {
+    let linked = { projectId: "", endpoint: "", organizationId: "" };
+    if (request.source === "git") {
+      linked = await detectRepositoryProject(projectPath, request.projectName, onProgress);
+    } else if (request.source === "appwrite") {
+      linked = await linkAppwriteProject(request, signal, () => {
         appwriteCreated = true;
       });
-    if (request.appwrite.mode === "skip") {
+      await pullExistingProject({
+        projectPath,
+        projectName: request.projectName,
+        linked,
+        signal,
+        report: onProgress,
+        setStep: (step) => {
+          failedStep = step;
+        },
+      });
+    } else if (request.appwrite.mode !== "skip") {
+      linked = await linkAppwriteProject(request, signal, () => {
+        appwriteCreated = true;
+      });
+    }
+    if (request.source === "scratch" && request.appwrite.mode === "skip") {
       onProgress({ step: "appwrite", status: "done", message: "No Appwrite project." });
       onProgress({ step: "template", status: "done", message: "No site or function." });
       onProgress({ step: "env", status: "done", message: "No Appwrite environment written." });
       onProgress({ step: "user", status: "done", message: "No Appwrite project, so no user." });
-    } else {
+    } else if (request.source === "scratch") {
       onProgress({ step: "appwrite", status: "active", message: "Configuring the Appwrite project…" });
       onProgress({ step: "appwrite", status: "done", message: linked.projectId });
 

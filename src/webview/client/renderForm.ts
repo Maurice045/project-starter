@@ -1,9 +1,9 @@
 import type { AppwriteProjectSummary, GithubRepository } from "../../protocol.js";
-import { isCloudEndpoint } from "../../services/endpoint.js";
-import { banner, el, field } from "./dom.js";
+import { banner, el, field, fixButton } from "./dom.js";
+import { renderAccounts } from "./renderAccounts.js";
 import { renderFunctionChoices, renderSiteChoices } from "./renderResource.js";
 import type { WizardSession } from "./session.js";
-import { wizardScreens, wizardTitle, type WizardScreen } from "./wizardSteps.js";
+import { appwriteReady, githubReady, usesGit, wizardScreens, wizardTitle, type WizardScreen } from "./wizardSteps.js";
 
 export function renderForm(session: WizardSession): HTMLElement {
   const view = el("form", { attrs: { id: "wizard-form" } });
@@ -41,6 +41,15 @@ function renderStepHeader(session: WizardSession): HTMLElement {
 }
 
 function renderScreen(session: WizardSession, screen: WizardScreen): HTMLElement {
+  if (screen === "accounts") {
+    return renderAccounts(session);
+  }
+  if (screen === "scan") {
+    return renderScan(session);
+  }
+  if ((screen === "appwrite" && !appwriteReady(session)) || (screen === "git" && !githubReady(session))) {
+    return renderSignInRequired(screen === "appwrite" ? "Appwrite" : "GitHub");
+  }
   if (screen === "project") {
     return renderProject(session);
   }
@@ -108,8 +117,123 @@ function renderPush(session: WizardSession): HTMLElement {
   return section;
 }
 
+function renderSignInRequired(name: string): HTMLElement {
+  const section = el("section", { className: "section" });
+  section.append(
+    banner(`You are not signed in to ${name}. Go back to the Accounts step and sign in first.`, "error"),
+    fixButton("Back to Accounts", { "data-action": "goAccounts" }),
+  );
+  return section;
+}
+
+function renderFoundProjects(session: WizardSession): HTMLElement {
+  const section = el("section", { className: "section" });
+  const found = session.found;
+  if (!found || found.root !== session.form.rootFolder.trim()) {
+    section.append(el("p", { className: "hint", text: "Scanning the folder…", attrs: { role: "status" } }));
+    return section;
+  }
+  section.append(el("p", { className: "hint", text: `${found.projects.length} project(s) found in ${found.root}. Folders with a Git repository or an appwrite.config.json count as a project.` }));
+  const list = el("ul", { className: "scan-list" });
+  for (const project of found.projects) {
+    const box = el("input", { attrs: { type: "checkbox", "data-field": "foundProject", value: project.path, id: `found-${project.path}` } });
+    box.checked = session.selected.includes(project.path);
+    const kinds = [project.git.found ? "Git" : "", project.appwrite.found ? "Appwrite" : ""].filter((kind) => kind.length > 0).join(" + ");
+    const item = el("li", { className: "scan-row found" });
+    item.append(
+      el("label", { className: "check" }, box, `${project.name} · ${kinds}`),
+      el("p", { className: "hint", text: project.path }),
+    );
+    if (project.appwrite.error) {
+      item.append(el("p", { className: "hint warn", text: project.appwrite.error }));
+    }
+    list.append(item);
+  }
+  section.append(list);
+  if (session.importState.status === "error") {
+    section.append(banner(session.importState.message || "The projects could not be added.", "error"));
+  }
+  if (session.importState.status === "done") {
+    section.append(banner("The projects were added to the Projects list.", "info"));
+  }
+  return section;
+}
+
+function renderScan(session: WizardSession): HTMLElement {
+  if (session.importMode === "scan") {
+    return renderFoundProjects(session);
+  }
+  const section = el("section", { className: "section" });
+  const scan = session.scan;
+  if (!scan || scan.path !== session.form.rootFolder.trim()) {
+    section.append(el("p", { className: "hint", text: "Scanning the folder…", attrs: { role: "status" } }));
+    return section;
+  }
+  section.append(el("p", { className: "hint", text: scan.path }));
+  const rows = el("ul", { className: "scan-list" });
+  const git = scan.git;
+  rows.append(scanRow(
+    git.found,
+    git.found ? "Git repository found" : "No Git repository found",
+    git.found ? [git.remote ? `Remote: ${git.remote}` : "No remote origin", git.branch ? `Branch: ${git.branch}` : ""] : ["The project is added without a repository."],
+  ));
+  const appwrite = scan.appwrite;
+  rows.append(scanRow(
+    appwrite.found && !appwrite.error,
+    appwrite.found ? "appwrite.config.json found" : "No appwrite.config.json found",
+    appwrite.error
+      ? [appwrite.error]
+      : appwrite.found
+        ? [
+          appwrite.projectId ? `Project: ${appwrite.projectName || appwrite.projectId} (${appwrite.projectId})` : "No project id in the file",
+          appwrite.endpoint ? `Endpoint: ${appwrite.endpoint}` : "",
+          `${appwrite.sites} site(s), ${appwrite.functions} function(s)`,
+        ]
+        : ["The project is added without an Appwrite link."],
+  ));
+  section.append(rows);
+  if (session.importState.status === "error") {
+    section.append(banner(session.importState.message || "The project could not be added.", "error"));
+  }
+  if (session.importState.status === "done") {
+    section.append(banner("The project was added to the Projects list.", "info"));
+  }
+  return section;
+}
+
+function scanRow(found: boolean, title: string, details: string[]): HTMLElement {
+  const item = el("li", { className: found ? "scan-row found" : "scan-row missing" });
+  item.append(el("strong", { text: `${found ? "✓" : "–"} ${title}` }));
+  for (const detail of details.filter((line) => line.length > 0)) {
+    item.append(el("p", { className: "hint", text: detail }));
+  }
+  return item;
+}
+
 function renderProject(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
+  if (session.form.intent !== "add") {
+    section.append(el("h2", { text: "How do you want to start?" }));
+    section.append(radios("source", [
+      ["scratch", "Create from scratch"],
+      ["appwrite", "Create from an existing Appwrite project (pulls its sites and functions)"],
+      ["git", "Create from a Git repository (scanned for an Appwrite project)"],
+      ["import", "Add a folder on this computer that already is a project"],
+    ], session.form.intent === "import" ? "import" : session.form.source));
+  }
+  if (session.form.intent === "import") {
+    const folder = textInput("rootFolder", session.form.rootFolder);
+    const browse = el("button", { className: "secondary", text: "Choose folder", attrs: { type: "button", "data-action": "pickFolder" } });
+    section.append(field("Project folder", el("div", { className: "row" }, folder, browse)));
+    section.append(el("p", {
+      className: "hint",
+      text: session.validation?.code === "root-missing"
+        ? "The folder does not exist."
+        : "The folder is scanned for a Git repository and an appwrite.config.json.",
+    }));
+    section.append(el("p", { className: "hint", text: "Or search the folder for all projects it contains:" }), fixButton("Scan folder for existing projects", { "data-action": "scanProjects" }));
+    return section;
+  }
   const root = textInput("rootFolder", session.form.rootFolder);
   if (session.form.intent === "add") {
     root.readOnly = true;
@@ -137,7 +261,14 @@ function renderProject(session: WizardSession): HTMLElement {
     name.readOnly = true;
   }
   section.append(nameField);
-  if (session.form.intent === "create") {
+  if (session.form.intent === "create" && session.form.source === "appwrite") {
+    section.append(el("h2", { text: "Create a GitHub repository for it?" }));
+    section.append(radios("useGit", [
+      ["no", "No"],
+      ["yes", "Yes, create a new repository and push the pulled project"],
+    ], session.form.useGit ? "yes" : "no"));
+  }
+  if (session.form.intent === "create" && session.form.source === "scratch") {
     section.append(el("h2", { text: "Connect Appwrite?" }));
     section.append(radios("useAppwrite", [
       ["no", "No"],
@@ -155,15 +286,16 @@ function renderProject(session: WizardSession): HTMLElement {
 function renderAppwrite(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
   section.append(el("h2", { text: "Appwrite-project" }));
-  const status = cliStatus(session, "appwrite");
-  if (status) {
-    section.append(status);
+  const fromAppwrite = session.form.source === "appwrite";
+  if (!fromAppwrite) {
+    section.append(radios("appwriteMode", [
+      ["new", "New Appwrite project"],
+      ["existing", "Existing Appwrite project"],
+    ], session.form.appwriteMode));
+  } else {
+    section.append(el("p", { className: "hint", text: "Choose the project to start from. Its sites and functions are pulled into the new folder." }));
   }
-  section.append(radios("appwriteMode", [
-    ["new", "New Appwrite project"],
-    ["existing", "Existing Appwrite project"],
-  ], session.form.appwriteMode));
-  if (session.form.appwriteMode === "new") {
+  if (session.form.appwriteMode === "new" && !fromAppwrite) {
     section.append(field("Organization", organizationSelect(session)));
     section.append(field("Name", textInput("appwriteProjectName", session.form.appwriteProjectName, "Defaults to the project name")));
     section.append(field("ID", textInput("appwriteProjectId", session.form.appwriteProjectId, "Defaults to the project name")));
@@ -185,23 +317,26 @@ function renderAppwrite(session: WizardSession): HTMLElement {
 function renderGit(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
   section.append(el("h2", { text: "Git-repository" }));
-  const status = cliStatus(session, "github");
-  if (status) {
-    section.append(status);
+  const fixedMode = session.form.source !== "scratch";
+  const mode = session.form.source === "git" ? "clone" : session.form.source === "appwrite" ? "new" : session.form.gitMode;
+  if (!fixedMode) {
+    section.append(radios("gitMode", [
+      ["new", "Create a new GitHub repository"],
+      ["clone", "Clone an existing repository"],
+    ], session.form.gitMode === "clone" ? "clone" : "new"));
   }
-  section.append(radios("gitMode", [
-    ["new", "Create a new GitHub repository"],
-    ["clone", "Clone an existing repository"],
-  ], session.form.gitMode === "clone" ? "clone" : "new"));
-  if (session.form.gitMode !== "clone") {
+  if (mode !== "clone") {
     section.append(field("Owner", ownerSelect(session)));
     section.append(field("Repository name", textInput("repoName", session.form.repoName, session.form.projectName || "repository")));
     section.append(field("Visibility", visibilitySelect(session.form.visibility)));
   } else {
     section.append(field("Existing repository", repoSelect(session)));
     section.append(field("Clone-URL", textInput("remoteUrl", session.form.remoteUrl, "git@github.com:owner/repo.git")));
+    if (session.form.source === "git") {
+      section.append(renderRepoScan(session));
+    }
   }
-  if (session.form.useGit) {
+  if (usesGit(session)) {
     section.append(el("button", {
       className: "secondary",
       text: "Refresh GitHub",
@@ -209,6 +344,35 @@ function renderGit(session: WizardSession): HTMLElement {
     }));
   }
   return section;
+}
+
+function renderRepoScan(session: WizardSession): HTMLElement {
+  const box = el("div", { className: "scan-row" });
+  const url = session.form.remoteUrl.trim();
+  const scan = session.repoScan;
+  if (!url) {
+    box.append(el("p", { className: "hint", text: "Choose a repository to scan it for an Appwrite project." }));
+    return box;
+  }
+  if (!scan || scan.repo !== url) {
+    box.append(el("p", { className: "hint", text: "Scanning the repository…", attrs: { role: "status" } }));
+    return box;
+  }
+  if (scan.status === "found") {
+    box.append(
+      el("strong", { text: "✓ appwrite.config.json found" }),
+      el("p", { className: "hint", text: scan.projectId ? `Project: ${scan.projectName || scan.projectId} (${scan.projectId})` : "No project id in the file." }),
+      el("p", { className: "hint", text: [scan.endpoint ? `Endpoint: ${scan.endpoint}` : "", `${scan.sites} site(s), ${scan.functions} function(s)`].filter((part) => part).join(" · ") }),
+    );
+  } else if (scan.status === "none") {
+    box.append(el("strong", { text: "– No appwrite.config.json in the repository" }), el("p", { className: "hint", text: "It is added as a plain Git project." }));
+  } else {
+    box.append(el("p", { className: "hint", text: scan.message || "The repository is scanned after cloning." }));
+  }
+  if (scan.message && scan.status !== "unknown") {
+    box.append(el("p", { className: "hint warn", text: scan.message }));
+  }
+  return box;
 }
 
 function renderFooter(session: WizardSession): HTMLElement {
@@ -225,10 +389,12 @@ function renderFooter(session: WizardSession): HTMLElement {
   footer.append(previous);
   if (last) {
     const create = el("button", {
-      text: session.form.intent === "add"
+      text: session.form.intent === "import"
+        ? (session.importMode === "scan" ? `Add ${session.selected.length} project(s)` : "Add project")
+        : session.form.intent === "add"
         ? (session.form.addKind === "function" ? "Add function" : "Add site")
         : "Create project",
-      attrs: { type: "button", "data-action": "create", id: "createButton" },
+      attrs: { type: "button", "data-action": session.form.intent === "import" ? "importProject" : "create", id: "createButton" },
     });
     create.disabled = session.blockReason.length > 0;
     footer.append(create);
@@ -293,10 +459,6 @@ function nameFix(session: WizardSession, code: string): HTMLElement | undefined 
     return fixButton("Create the folder", { "data-action": "fix", "data-fix": "createRoot" });
   }
   return undefined;
-}
-
-function fixButton(text: string, attrs: Record<string, string>): HTMLElement {
-  return el("button", { className: "secondary fix", text, attrs: { type: "button", ...attrs } });
 }
 
 function radios(name: string, choices: Array<[string, string]>, selected: string): HTMLElement {
@@ -371,125 +533,6 @@ function repoOption(repo: GithubRepository, remoteUrl: string): HTMLOptionElemen
   const option = el("option", { text: repo.nameWithOwner, attrs: { value: repo.sshUrl } });
   option.selected = repo.sshUrl === remoteUrl;
   return option;
-}
-
-function cliStatus(session: WizardSession, cli: "appwrite" | "github"): HTMLElement | undefined {
-  const snapshot = session.appwrite;
-  const installed = cli === "appwrite" ? snapshot.installed : session.github.installed;
-  const loggedIn = cli === "appwrite" ? snapshot.loggedIn : session.github.loggedIn;
-  const message = cli === "appwrite" ? snapshot.message : session.github.message;
-  const accountName = cli === "appwrite"
-    ? snapshot.accountName
-    : session.github.accounts.find((account) => account.kind === "user")?.login ?? "";
-  const name = cli === "appwrite" ? "Appwrite" : "GitHub";
-  const wrapper = el("div", {});
-  if (!installed) {
-    wrapper.append(
-      banner(message || "CLI status is unknown.", "error"),
-      fixButton(`Install ${name} CLI`, { "data-action": "fix", "data-fix": `${cli}Install` }),
-      el("p", { className: "hint", text: "A terminal opens for this. When it finishes the status refreshes by itself; otherwise use Refresh." }),
-    );
-    return wrapper;
-  }
-  const login = session.login[cli];
-  if (!loggedIn) {
-    wrapper.append(banner(message || "CLI status is unknown.", "error"));
-  } else if (cli === "appwrite") {
-    const who = accountName ? `Signed in as ${accountName}` : "Signed in";
-    wrapper.append(banner(snapshot.endpoint ? `${who} on ${snapshot.endpoint}.` : `${who}.`, "info"));
-  } else {
-    wrapper.append(banner(accountName ? `Signed in to github.com as ${accountName}.` : "Signed in to github.com.", "info"));
-  }
-  if (login.status === "waiting") {
-    wrapper.append(loginWaiting(cli, login));
-  } else {
-    if (login.status === "error") {
-      wrapper.append(banner(login.message || "Sign-in failed.", "error"));
-    }
-    if (cli === "appwrite") {
-      wrapper.append(appwriteLoginForm(session, loggedIn));
-    } else {
-      wrapper.append(fixButton(loggedIn ? `Sign in with another ${name} account` : `Sign in to ${name}`, { "data-action": "login", "data-fix": cli }));
-    }
-  }
-  return wrapper.childElementCount > 0 ? wrapper : undefined;
-}
-
-function appwriteLoginForm(session: WizardSession, loggedIn: boolean): HTMLElement {
-  const form = session.loginForm;
-  const cloud = isCloudEndpoint(form.endpoint);
-  const box = el("div", { className: "login-box" });
-  box.append(
-    field("Appwrite endpoint", loginInput("loginEndpoint", form.endpoint, "https://cloud.appwrite.io/v1 (Appwrite Cloud)")),
-    el("p", {
-      className: "hint",
-      text: cloud
-        ? "Appwrite Cloud signs in through your browser. For a self-hosted instance, enter its endpoint, for example https://appwrite.example.com/v1."
-        : "Self-hosted instance: sign in with the email and password of your Appwrite account.",
-    }),
-  );
-  if (!cloud) {
-    box.append(
-      field("Email", loginInput("loginEmail", form.email, "you@example.com")),
-      field("Password", loginInput("loginPassword", form.password, form.passwordSaved ? "Saved password is used when this stays empty" : "", "password")),
-      field("MFA factor (only when MFA is on)", mfaSelect(form.mfa)),
-    );
-    if (form.mfa) {
-      box.append(field("MFA code", loginInput("loginCode", form.code, "123456")));
-    }
-    const checkbox = el("input", { attrs: { type: "checkbox", "data-field": "loginSelfSigned", id: "loginSelfSigned" } });
-    checkbox.checked = form.selfSigned;
-    box.append(el("label", { className: "check" }, checkbox, "Accept a self-signed certificate"));
-  }
-  const remember = el("input", { attrs: { type: "checkbox", "data-field": "loginRemember", id: "loginRemember" } });
-  remember.checked = form.remember;
-  box.append(el("label", { className: "check" }, remember, cloud ? "Remember the endpoint" : "Remember these details (the password is kept in your system keychain)"));
-  const name = cloud ? "Appwrite Cloud" : "this instance";
-  box.append(fixButton(
-    cloud ? (loggedIn ? "Sign in with another account in your browser" : "Sign in with your browser") : (loggedIn ? `Sign in to ${name} with another account` : `Sign in to ${name}`),
-    { "data-action": "login", "data-fix": "appwrite" },
-  ));
-  if (form.hasSavedDetails || form.passwordSaved) {
-    box.append(fixButton("Forget saved details", { "data-action": "loginForget" }));
-  }
-  return box;
-}
-
-function loginInput(id: string, value: string, placeholder: string, type = "text"): HTMLInputElement {
-  const input = el("input", { attrs: { id, type, "data-field": id, autocomplete: type === "password" ? "off" : "off", spellcheck: "false" } });
-  input.value = value;
-  if (placeholder) {
-    input.placeholder = placeholder;
-  }
-  return input;
-}
-
-function mfaSelect(selected: string): HTMLSelectElement {
-  const select = el("select", { attrs: { id: "loginMfa", "data-field": "loginMfa" } });
-  for (const [value, label] of [["", "No MFA"], ["totp", "Authenticator app"], ["email", "Email code"], ["phone", "SMS code"], ["recoveryCode", "Recovery code"]] as const) {
-    const option = el("option", { text: label, attrs: { value } });
-    option.selected = value === selected;
-    select.append(option);
-  }
-  return select;
-}
-
-function loginWaiting(cli: "appwrite" | "github", login: WizardSession["login"]["appwrite"]): HTMLElement {
-  const box = el("div", { className: "login-box", attrs: { role: "status" } });
-  if (!login.code) {
-    box.append(el("p", { className: "hint", text: "Starting the sign-in…" }));
-  } else {
-    box.append(
-      el("p", { className: "hint", text: "Confirm this code in your browser. The page was opened for you." }),
-      el("p", { className: "login-code", text: login.code }),
-      fixButton("Open the page again", { "data-action": "loginOpen", "data-fix": cli }),
-    );
-  }
-  box.append(
-    el("p", { className: "hint", text: "Waiting for you to finish in the browser…" }),
-    fixButton("Cancel", { "data-action": "loginCancel", "data-fix": cli }),
-  );
-  return box;
 }
 
 function endpointLine(endpoint: string, fallback: string): string {

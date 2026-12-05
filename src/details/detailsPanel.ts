@@ -2,7 +2,11 @@ import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { createAppwriteProject, loadAppwriteSnapshot } from "../services/appwriteService.js";
 import { cloneRepository, configureGitRepository } from "../services/gitService.js";
-import { updateGitSettings, updateProjectName, updateResourceSettings } from "../sidebar/projectConfig.js";
+import { applyPush, isEnvFileName, listRemoteVariables, planPull, planPush, parseEnv, writePull, type EnvScope } from "../services/envVars.js";
+import { formatCommandError } from "../services/errors.js";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { readProjectSettings, updateGitSettings, updateProjectName, updateResourceSettings } from "../sidebar/projectConfig.js";
 import { applyAlignState, loadAlignState, readAlignActions, renderAlign, renderAlignMessage, type AlignState } from "./alignPanel.js";
 import { renderDetails } from "./detailsView.js";
 
@@ -134,6 +138,11 @@ export class DetailsPanel {
       await vscode.commands.executeCommand(command, { projectPath: view.projectPath });
       return;
     }
+    const envRequest = readEnvRequest(message);
+    if (envRequest) {
+      await this.runEnv(view, envRequest.type, envRequest.file);
+      return;
+    }
     if (isAlignRequest(message)) {
       await this.open({ kind: "align", projectPath: view.projectPath });
       return;
@@ -145,6 +154,62 @@ export class DetailsPanel {
       void vscode.window.showInformationMessage("Saved.");
     } catch (error) {
       void vscode.window.showErrorMessage(error instanceof Error ? error.message : "Save failed.");
+    }
+  }
+
+  /** Pushes a local env file to Appwrite, or pulls Appwrite's variables into one, after showing what will change. */
+  private async runEnv(view: DetailsMode, type: "envPush" | "envPull", fileName: string): Promise<void> {
+    if (!isEnvFileName(fileName)) {
+      return;
+    }
+    try {
+      const settings = await readProjectSettings(view.projectPath);
+      const scope: EnvScope = view.kind === "project" ? { kind: "project" } : { kind: view.group, id: view.id };
+      const resource = view.kind === "resource" ? (view.group === "sites" ? settings.sites : settings.functions).find((item) => item.id === view.id) : undefined;
+      if (view.kind === "resource" && !resource?.path) {
+        throw new Error("This resource has no folder in appwrite.config.json.");
+      }
+      const directory = resource ? path.join(view.projectPath, resource.path) : view.projectPath;
+      const file = path.join(directory, fileName);
+      const target = scope.kind === "project" ? "the project's global variables" : `the ${scope.kind === "sites" ? "site" : "function"} variables of ${scope.id}`;
+      const remote = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: "Reading variables from Appwrite" },
+        () => listRemoteVariables(scope, view.projectPath),
+      );
+      if (type === "envPush") {
+        const local = parseEnv(await readFile(file, "utf8"));
+        const plan = planPush(local, remote);
+        if (plan.create.length + plan.update.length === 0) {
+          void vscode.window.showInformationMessage(`Nothing to push: ${plan.unchanged} variable(s) already match.${plan.skipped.length ? ` Skipped: ${plan.skipped.join(", ")}.` : ""}`);
+          return;
+        }
+        const summary = `Push ${fileName} to ${target}? Create ${plan.create.length} (${plan.create.map((item) => item.key).join(", ") || "none"}), change ${plan.update.length} (${plan.update.map((item) => item.key).join(", ") || "none"}).${plan.skipped.length ? ` Skipped: ${plan.skipped.join(", ")}.` : ""}`;
+        if ((await vscode.window.showWarningMessage(summary, { modal: true }, "Push")) !== "Push") {
+          return;
+        }
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Pushing variables to Appwrite" }, () => applyPush(scope, view.projectPath, plan));
+        void vscode.window.showInformationMessage(`Pushed ${plan.create.length + plan.update.length} variable(s) to ${target}.`);
+        return;
+      }
+      const existing = await readFile(file, "utf8").catch(() => "");
+      const plan = planPull(remote, parseEnv(existing));
+      const skipped = plan.skippedSecret.length ? ` Secret variables cannot be read and were skipped: ${plan.skippedSecret.join(", ")}.` : "";
+      if (plan.values.size === 0) {
+        void vscode.window.showInformationMessage(`Nothing to pull: ${fileName} is already up to date.${skipped}`);
+        return;
+      }
+      if (plan.changed.length > 0) {
+        const summary = `Pull ${target} into ${fileName}? This replaces the local value of ${plan.changed.join(", ")}${plan.added.length ? ` and adds ${plan.added.join(", ")}` : ""}.${skipped}`;
+        if ((await vscode.window.showWarningMessage(summary, { modal: true }, "Pull")) !== "Pull") {
+          return;
+        }
+      }
+      await writePull(file, plan);
+      this.onChanged();
+      await this.paint();
+      void vscode.window.showInformationMessage(`Wrote ${plan.values.size} variable(s) to ${fileName}.${skipped}`);
+    } catch (error) {
+      void vscode.window.showErrorMessage(formatCommandError(error));
     }
   }
 
@@ -257,6 +322,17 @@ function readNavigation(message: unknown): "back" | "openWindow" | { type: "open
   }
   if (record.type === "add" && (record.kind === "site" || record.kind === "function")) {
     return { type: "add", kind: record.kind };
+  }
+  return undefined;
+}
+
+function readEnvRequest(message: unknown): { type: "envPush" | "envPull"; file: string } | undefined {
+  if (!message || typeof message !== "object") {
+    return undefined;
+  }
+  const record = message as Record<string, unknown>;
+  if ((record.type === "envPush" || record.type === "envPull") && typeof record.file === "string") {
+    return { type: record.type, file: record.file };
   }
   return undefined;
 }

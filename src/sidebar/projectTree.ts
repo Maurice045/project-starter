@@ -9,6 +9,26 @@ import {
   isCreatedProject,
 } from "./projectStore.js";
 import type { ResourceSummary } from "./projectConfig.js";
+import { detectKinds } from "../services/projectScan.js";
+
+export type ProjectFilter = "all" | "git" | "appwrite";
+
+export const FILTER_LABELS: Record<ProjectFilter, string> = {
+  all: "All projects",
+  git: "Git repositories",
+  appwrite: "Appwrite projects",
+};
+
+const FILTER_STATE_KEY = "projectCreator.projectFilter";
+
+export interface ProjectKinds {
+  git: boolean;
+  appwrite: boolean;
+}
+
+export function matchesFilter(kinds: ProjectKinds, filter: ProjectFilter): boolean {
+  return filter === "all" || (filter === "git" ? kinds.git : kinds.appwrite);
+}
 
 export const PROJECTS_VIEW_ID = "projectCreator.projects";
 
@@ -27,6 +47,15 @@ export class CreatedProjectStore {
     await this.context.globalState.update(CREATED_PROJECTS_STATE_KEY, upsertProject(this.list(), project));
   }
 
+  getFilter(): ProjectFilter {
+    const value = this.context.globalState.get<string>(FILTER_STATE_KEY);
+    return value === "git" || value === "appwrite" ? value : "all";
+  }
+
+  async setFilter(filter: ProjectFilter): Promise<void> {
+    await this.context.globalState.update(FILTER_STATE_KEY, filter);
+  }
+
   async remove(projectPath: string): Promise<void> {
     await this.context.globalState.update(CREATED_PROJECTS_STATE_KEY, removeProject(this.list(), projectPath));
   }
@@ -38,10 +67,11 @@ export class ProjectNode extends vscode.TreeItem {
   readonly nodeKind = "project" as const;
   readonly projectPath: string;
 
-  constructor(readonly project: CreatedProject, exists: boolean) {
+  constructor(readonly project: CreatedProject, exists: boolean, readonly kinds: ProjectKinds = { git: false, appwrite: false }) {
     super(project.name, vscode.TreeItemCollapsibleState.None);
     this.projectPath = project.path;
-    this.description = exists ? project.path : "folder missing";
+    const badges = [kinds.git ? "Git" : "", kinds.appwrite ? "Appwrite" : ""].filter((badge) => badge.length > 0).join(" + ");
+    this.description = exists ? [badges, project.path].filter((part) => part.length > 0).join(" · ") : "folder missing";
     this.tooltip = project.path;
     this.contextValue = "createdProject";
     this.iconPath = new vscode.ThemeIcon(exists ? "folder" : "warning");
@@ -90,6 +120,9 @@ export class CreatedProjectsTree implements vscode.TreeDataProvider<SidebarNode>
   private readonly changes = new vscode.EventEmitter<SidebarNode | undefined>();
   readonly onDidChangeTreeData = this.changes.event;
 
+  /** Set by the extension so the view can show the active filter and counts. */
+  onSummary: (summary: { shown: number; total: number; filter: ProjectFilter }) => void = () => undefined;
+
   constructor(private readonly store: CreatedProjectStore) {}
 
   refresh(): void {
@@ -107,7 +140,15 @@ export class CreatedProjectsTree implements vscode.TreeDataProvider<SidebarNode>
   async getChildren(): Promise<SidebarNode[]> {
     const projects = this.store.list();
     void vscode.commands.executeCommand("setContext", "projectCreator.hasProjects", projects.length > 0);
-    return Promise.all(projects.map(async (project) => new ProjectNode(project, await pathExists(project.path))));
+    const filter = this.store.getFilter();
+    const nodes = await Promise.all(projects.map(async (project) => {
+      const exists = await pathExists(project.path);
+      const kinds = exists ? await detectKinds(project.path) : { git: false, appwrite: false };
+      return new ProjectNode(project, exists, kinds);
+    }));
+    const shown = nodes.filter((node) => matchesFilter(node.kinds, filter));
+    this.onSummary({ shown: shown.length, total: nodes.length, filter });
+    return shown;
   }
 }
 

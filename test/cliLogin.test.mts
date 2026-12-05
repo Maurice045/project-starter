@@ -36,6 +36,7 @@ test("Appwrite Cloud and an empty endpoint use the browser, other endpoints are 
 
 test("a self-hosted sign-in passes the endpoint and credentials, a cloud sign-in only the endpoint", () => {
   const selfHosted = loginCommand("appwrite", {
+    target: "selfhosted",
     endpoint: "https://appwrite.example.com/v1",
     email: "me@example.com",
     password: "secret",
@@ -48,6 +49,12 @@ test("a self-hosted sign-in passes the endpoint and credentials, a cloud sign-in
     "--email", "me@example.com", "--password", "secret", "--self-signed", "true",
     "--mfa", "totp", "--code", "123456",
   ]);
-  const cloud = loginCommand("appwrite", { endpoint: "https://cloud.appwrite.io/v1", email: "x", password: "y", mfa: "", code: "", selfSigned: false }).args;
+  const cloud = loginCommand("appwrite", { target: "cloud", endpoint: "https://cloud.appwrite.io/v1", email: "x", password: "y", mfa: "", code: "", selfSigned: false }).args;
   assert.deepEqual(cloud, ["login", "--new", "--endpoint", "https://cloud.appwrite.io/v1"]);
+});
+
+test("a saved connection is matched by endpoint and email regardless of case and trailing slash", async () => {
+  const { connectionId } = await import("../src/services/endpoint.ts");
+  assert.equal(connectionId("https://A.example.com/v1/", " Me@Example.com "), connectionId("https://a.example.com/v1", "me@example.com"));
+  assert.notEqual(connectionId("https://a.example.com/v1", "me@example.com"), connectionId("https://b.example.com/v1", "me@example.com"));
 });

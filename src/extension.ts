@@ -5,7 +5,8 @@ import type { WizardPreset } from "./protocol.js";
 import { deleteResource, type DeleteScope } from "./services/resourceDelete.js";
 import { formatCommandError } from "./services/errors.js";
 import { DetailsPanel } from "./details/detailsPanel.js";
-import { CreatedProjectStore, CreatedProjectsTree, GroupNode, PROJECTS_VIEW_ID, ProjectNode, ResourceNode } from "./sidebar/projectTree.js";
+import { CreatedProjectStore, CreatedProjectsTree, FILTER_LABELS, GroupNode, type ProjectFilter, PROJECTS_VIEW_ID, ProjectNode, ResourceNode } from "./sidebar/projectTree.js";
+import { ChangeMonitor } from "./monitor/changeMonitor.js";
 import { ProjectWizardPanel } from "./webview/panel.js";
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -13,7 +14,15 @@ export function activate(context: vscode.ExtensionContext): void {
   const store = new CreatedProjectStore(context);
   const projectsTree = new CreatedProjectsTree(store);
   context.subscriptions.push(output, projectsTree);
-  context.subscriptions.push(vscode.window.registerTreeDataProvider(PROJECTS_VIEW_ID, projectsTree));
+  const view = vscode.window.createTreeView(PROJECTS_VIEW_ID, { treeDataProvider: projectsTree });
+  context.subscriptions.push(view);
+  projectsTree.onSummary = ({ shown, total, filter }) => {
+    view.description = filter === "all" ? `${total} project(s)` : `${FILTER_LABELS[filter]}: ${shown} of ${total}`;
+    void vscode.commands.executeCommand("setContext", "projectCreator.filterActive", filter !== "all");
+  };
+
+  const monitor = new ChangeMonitor(context, store, output);
+  context.subscriptions.push(monitor);
 
   const rememberProject = async (project: {
     name: string;
@@ -50,6 +59,22 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("projectCreator.open", () => openWizard()),
     vscode.commands.registerCommand("projectCreator.addSite", (item: unknown) => openAdd(item, "site")),
     vscode.commands.registerCommand("projectCreator.addFunction", (item: unknown) => openAdd(item, "function")),
+    vscode.commands.registerCommand("projectCreator.filterProjects", async () => {
+      const current = store.getFilter();
+      const picked = await vscode.window.showQuickPick(
+        (Object.keys(FILTER_LABELS) as ProjectFilter[]).map((filter) => ({
+          label: FILTER_LABELS[filter],
+          description: filter === current ? "current" : "",
+          filter,
+        })),
+        { title: "Show in the Projects list", placeHolder: "Filter on Git repositories or Appwrite projects" },
+      );
+      if (picked) {
+        await store.setFilter(picked.filter);
+        projectsTree.refresh();
+      }
+    }),
+    vscode.commands.registerCommand("projectCreator.checkForChanges", () => monitor.runNow(true)),
     vscode.commands.registerCommand("projectCreator.refreshProjects", () => {
       projectsTree.refresh();
     }),

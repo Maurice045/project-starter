@@ -56,7 +56,7 @@ function debounce(callback, waitMs) {
 
 if (testsOnly) {
   await esbuild.build({
-    entryPoints: ["test/core.test.mts", "test/template.test.mts", "test/align.test.mts", "test/externalLinks.test.mts", "test/resourceDelete.test.mts", "test/fixes.test.mts", "test/folders.test.mts", "test/cliLogin.test.mts", "test/firstUser.test.mts"],
+    entryPoints: ["test/core.test.mts", "test/template.test.mts", "test/align.test.mts", "test/externalLinks.test.mts", "test/resourceDelete.test.mts", "test/fixes.test.mts", "test/folders.test.mts", "test/cliLogin.test.mts", "test/firstUser.test.mts", "test/projectScan.test.mts", "test/projectSource.test.mts", "test/envVars.test.mts", "test/changeCheck.test.mts"],
     bundle: true,
     outdir: "dist/test",
     format: "cjs",

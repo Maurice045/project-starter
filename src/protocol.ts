@@ -106,7 +106,7 @@ export interface ScaffoldSelection {
   function: ResourceSelection;
 }
 
-export type WizardScreenName = "project" | "appwrite" | "site" | "function" | "user" | "git" | "push";
+export type WizardScreenName = "accounts" | "scan" | "project" | "appwrite" | "site" | "function" | "user" | "git" | "push";
 
 export interface WizardPreset {
   intent: "create" | "add";
@@ -132,6 +132,13 @@ export interface AppwriteOrganization {
   name: string;
 }
 
+/** A account the Appwrite CLI has a stored session for. */
+export interface AppwriteSession {
+  email: string;
+  endpoint: string;
+  active: boolean;
+}
+
 export interface AppwriteSnapshot {
   installed: boolean;
   loggedIn: boolean;
@@ -141,6 +148,7 @@ export interface AppwriteSnapshot {
   message: string;
   organizations: AppwriteOrganization[];
   projects: AppwriteProjectSummary[];
+  sessions: AppwriteSession[];
 }
 
 export interface GithubAccount {
@@ -154,17 +162,25 @@ export interface GithubRepository {
   url: string;
 }
 
+/** An account the GitHub CLI is signed in with. */
+export interface GithubLogin {
+  login: string;
+  host: string;
+  active: boolean;
+}
+
 export interface GithubSnapshot {
   installed: boolean;
   loggedIn: boolean;
   message: string;
+  logins: GithubLogin[];
   accounts: GithubAccount[];
   repos: GithubRepository[];
 }
 
-/** Non-secret sign-in details remembered between sessions. The password itself stays on the host. */
-export interface SavedLogin {
-  saved: boolean;
+/** A self-hosted Appwrite sign-in remembered between sessions. The password itself stays on the host. */
+export interface SavedConnection {
+  id: string;
   endpoint: string;
   email: string;
   mfa: string;
@@ -172,8 +188,38 @@ export interface SavedLogin {
   passwordSaved: boolean;
 }
 
+/** What was found in a folder that is added as an existing project. */
+export interface ProjectScan {
+  path: string;
+  exists: boolean;
+  name: string;
+  git: { found: boolean; root: string; remote: string; branch: string };
+  appwrite: {
+    found: boolean;
+    error: string;
+    projectId: string;
+    projectName: string;
+    endpoint: string;
+    organizationId: string;
+    sites: number;
+    functions: number;
+  };
+}
+
+/** What was found in a GitHub repository without cloning it. */
+export interface RepoScan {
+  repo: string;
+  status: "found" | "none" | "unknown";
+  projectId: string;
+  projectName: string;
+  endpoint: string;
+  sites: number;
+  functions: number;
+  message: string;
+}
+
 export interface InitPayload {
-  login?: SavedLogin;
+  connections: SavedConnection[];
   lastRootFolder: string;
   catalog: TemplateCatalog;
   appwrite: AppwriteSnapshot;
@@ -219,8 +265,12 @@ export interface FirstUserSelection {
   password: string;
 }
 
+export type ProjectSource = "scratch" | "appwrite" | "git";
+
 export interface CreateProjectRequest {
   intent: "create" | "add";
+  /** Where a new project comes from: nothing, an existing Appwrite project, or a Git repository. */
+  source: ProjectSource;
   rootFolder: string;
   projectName: string;
   scaffold: ScaffoldSelection;
@@ -234,9 +284,13 @@ export type HostToWebview =
   | { type: "init"; payload: InitPayload }
   | { type: "folderPicked"; path: string }
   | { type: "nameFixed"; name: string }
-  | { type: "savedLogin"; payload: SavedLogin }
+  | { type: "savedConnections"; payload: SavedConnection[] }
   | { type: "login"; provider: "appwrite" | "github"; status: "waiting" | "done" | "error" | "idle"; code?: string; url?: string; message?: string }
   | { type: "validation"; payload: NameValidation }
+  | { type: "scan"; payload: ProjectScan }
+  | { type: "repoScan"; payload: RepoScan }
+  | { type: "foundProjects"; root: string; projects: ProjectScan[] }
+  | { type: "imported"; projectPath: string; count: number }
   | { type: "appwrite"; payload: AppwriteSnapshot }
   | { type: "catalog"; payload: TemplateCatalog }
   | { type: "preset"; preset: WizardPreset }
@@ -248,14 +302,20 @@ export type HostToWebview =
 export type WebviewToHost =
   | { type: "ready" }
   | { type: "pickFolder" }
-  | { type: "validateName"; rootFolder: string; projectName: string; intent: "create" | "add" }
+  | { type: "validateName"; rootFolder: string; projectName: string; intent: "create" | "add" | "import" }
+  | { type: "scanFolder"; path: string }
+  | { type: "scanFolders"; path: string }
+  | { type: "scanRepository"; remoteUrl: string }
+  | { type: "importProjects"; paths: string[] }
   | { type: "refreshAppwrite" }
   | { type: "refreshGithub" }
   | {
     type: "login";
     provider: "appwrite" | "github";
-    action: "start" | "cancel" | "open" | "forget";
-    credentials?: { endpoint: string; email: string; password: string; mfa: string; code: string; selfSigned: boolean; remember: boolean };
+    action: "start" | "cancel" | "open" | "forget" | "switch";
+    credentials?: { target: "cloud" | "selfhosted"; endpoint: string; email: string; password: string; mfa: string; code: string; selfSigned: boolean; remember: boolean };
+    /** The account to switch to (`switch`), or the saved connection to remove (`forget`, by endpoint and email). */
+    account?: { login?: string; endpoint?: string; email?: string };
   }
   | { type: "fix"; fix: "appwriteInstall" | "appwriteLogin" | "githubInstall" | "githubLogin" | "createRoot" | "freeName"; rootFolder?: string; projectName?: string }
   | { type: "create"; payload: CreateProjectRequest }

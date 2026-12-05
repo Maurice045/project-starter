@@ -27,6 +27,13 @@ export function parseCreateRequest(payload: unknown): CreateProjectRequest {
   if (!rootFolder) {
     throw new Error("Choose a parent folder.");
   }
+  const source = intent === "add" ? "scratch" : parseSource(readString(record, "source"));
+  if (source === "appwrite") {
+    return parseAppwriteSource(record, intent, projectName, rootFolder);
+  }
+  if (source === "git") {
+    return parseGitSource(record, intent, projectName, rootFolder);
+  }
   const useAppwrite = intent === "add" || record.useAppwrite === true;
   const scaffold = useAppwrite ? parseScaffold(record.scaffold) : { site: emptyResource(), function: emptyResource() };
   if (intent === "add" && scaffold.site.setup === "skip" && scaffold.function.setup === "skip") {
@@ -34,6 +41,7 @@ export function parseCreateRequest(payload: unknown): CreateProjectRequest {
   }
   return {
     intent,
+    source,
     rootFolder,
     projectName,
     scaffold,
@@ -41,6 +49,46 @@ export function parseCreateRequest(payload: unknown): CreateProjectRequest {
     appwrite: useAppwrite ? parseAppwrite(record.appwrite) : { mode: "skip" },
     git: intent === "add" || record.useGit !== true ? { mode: "none" } : parseGit(record.git),
     push: record.push === true,
+  };
+}
+
+function parseSource(value: string): "scratch" | "appwrite" | "git" {
+  return value === "appwrite" || value === "git" ? value : "scratch";
+}
+
+function parseAppwriteSource(record: Record<string, unknown>, intent: "create" | "add", projectName: string, rootFolder: string): CreateProjectRequest {
+  const appwrite = parseAppwrite(record.appwrite);
+  if (appwrite.mode !== "existing") {
+    throw new Error("Choose the Appwrite project to create the folder from.");
+  }
+  return {
+    intent,
+    source: "appwrite",
+    rootFolder,
+    projectName,
+    scaffold: { site: emptyResource(), function: emptyResource() },
+    firstUser: emptyFirstUser(),
+    appwrite,
+    git: record.useGit === true ? parseGit(record.git) : { mode: "none" },
+    push: false,
+  };
+}
+
+function parseGitSource(record: Record<string, unknown>, intent: "create" | "add", projectName: string, rootFolder: string): CreateProjectRequest {
+  const git = parseGit(record.git);
+  if (git.mode !== "clone") {
+    throw new Error("Choose the Git repository to create the project from.");
+  }
+  return {
+    intent,
+    source: "git",
+    rootFolder,
+    projectName,
+    scaffold: { site: emptyResource(), function: emptyResource() },
+    firstUser: emptyFirstUser(),
+    appwrite: { mode: "skip" },
+    git,
+    push: false,
   };
 }
 

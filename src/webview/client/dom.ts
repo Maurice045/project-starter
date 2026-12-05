@@ -45,3 +45,7 @@ export function banner(message: string, kind: "info" | "error"): HTMLElement {
     attrs: { role: kind === "error" ? "alert" : "status" },
   });
 }
+
+export function fixButton(text: string, attrs: Record<string, string>): HTMLElement {
+  return el("button", { className: "secondary fix", text, attrs: { type: "button", ...attrs } });
+}

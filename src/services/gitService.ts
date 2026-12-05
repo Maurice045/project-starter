@@ -1,4 +1,4 @@
-import type { GithubAccount, GithubRepository, GithubSnapshot, GitSelection } from "../protocol.js";
+import type { GithubAccount, GithubLogin, RepoScan, GithubRepository, GithubSnapshot, GitSelection } from "../protocol.js";
 import { runCommand } from "./cliEnv.js";
 import { CliNotFoundError, formatCommandError, isAuthFailure } from "./errors.js";
 import { asRecord, extractJson, readString } from "./jsonOutput.js";
@@ -11,6 +11,7 @@ export async function loadGithubSnapshot(signal?: AbortSignal): Promise<GithubSn
     installed: false,
     loggedIn: false,
     message: "",
+    logins: [],
     accounts: [],
     repos: [],
   };
@@ -20,9 +21,10 @@ export async function loadGithubSnapshot(signal?: AbortSignal): Promise<GithubSn
     return { ...empty, message: formatCommandError(error) };
   }
   try {
-    await runCommand("gh", ["auth", "status"], { signal });
+    const logins = await listLogins(signal);
+    await runCommand("gh", ["auth", "status", "--active"], { signal }).catch(() => runCommand("gh", ["auth", "status"], { signal }));
     const [accounts, repos] = await Promise.all([listAccounts(signal), listRepositories(signal)]);
-    return { installed: true, loggedIn: true, message: "", accounts, repos };
+    return { installed: true, loggedIn: true, message: "", logins, accounts, repos };
   } catch (error) {
     if (error instanceof CliNotFoundError) {
       return { ...empty, message: error.message };
@@ -30,11 +32,70 @@ export async function loadGithubSnapshot(signal?: AbortSignal): Promise<GithubSn
     return {
       ...empty,
       installed: true,
+      logins: await listLogins(signal),
       message: isAuthFailure(error) || /auth login|not logged/i.test(formatCommandError(error))
         ? "GitHub CLI is not signed in. Run `gh auth login`."
         : formatCommandError(error),
     };
   }
+}
+
+/** The accounts the GitHub CLI is signed in with on github.com. */
+export async function listLogins(signal?: AbortSignal): Promise<GithubLogin[]> {
+  try {
+    const result = await runCommand("gh", ["auth", "status", "--hostname", "github.com", "--json", "hosts"], { signal });
+    const hosts = asRecord(asRecord(extractJson(result.stdout))?.hosts);
+    const entries = hosts && Array.isArray(hosts["github.com"]) ? hosts["github.com"] : [];
+    return entries.flatMap((entry) => {
+      const record = asRecord(entry);
+      const login = record ? readString(record, "login") : "";
+      return record && login && record.state === "success" ? [{ login, host: "github.com", active: record.active === true }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** "owner/name" of a GitHub clone URL, or "" for any other host. */
+export function githubSlug(remoteUrl: string): string {
+  return remoteUrl.trim().match(/^(?:git@github\.com:|ssh:\/\/git@github\.com\/|https:\/\/github\.com\/)([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+?)(?:\.git)?\/?$/)?.[1] ?? "";
+}
+
+/** Looks for an appwrite.config.json in a GitHub repository without cloning it. */
+export async function scanRemoteRepository(remoteUrl: string, signal?: AbortSignal): Promise<RepoScan> {
+  const slug = githubSlug(remoteUrl);
+  const result: RepoScan = { repo: remoteUrl, status: "unknown", projectId: "", projectName: "", endpoint: "", sites: 0, functions: 0, message: "" };
+  if (!slug) {
+    return { ...result, message: "This repository is not on GitHub, so it is scanned after cloning." };
+  }
+  try {
+    const response = await runCommand("gh", ["api", `repos/${slug}/contents/appwrite.config.json`, "--jq", ".content"], { signal });
+    const text = Buffer.from(response.stdout.replace(/\s+/g, ""), "base64").toString("utf8");
+    const parsed = asRecord(JSON.parse(text));
+    if (!parsed) {
+      return { ...result, status: "found", message: "appwrite.config.json does not contain an object." };
+    }
+    return {
+      ...result,
+      status: "found",
+      projectId: readString(parsed, "projectId"),
+      projectName: readString(parsed, "projectName"),
+      endpoint: readString(parsed, "endpoint"),
+      sites: Array.isArray(parsed.sites) ? parsed.sites.length : 0,
+      functions: Array.isArray(parsed.functions) ? parsed.functions.length : 0,
+    };
+  } catch (error) {
+    const text = formatCommandError(error);
+    if (/404|Not Found/i.test(text)) {
+      return { ...result, status: "none" };
+    }
+    return { ...result, message: `The repository could not be scanned: ${text}` };
+  }
+}
+
+export async function switchGithubLogin(login: string, signal?: AbortSignal): Promise<void> {
+  assertGithubOwner(login);
+  await runCommand("gh", ["auth", "switch", "--hostname", "github.com", "--user", login], { signal });
 }
 
 export async function cloneRepository(projectPath: string, remoteUrl: string, signal?: AbortSignal): Promise<string> {

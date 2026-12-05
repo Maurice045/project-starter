@@ -1,14 +1,15 @@
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
-import type { CreateProjectRequest, HostToWebview, ProgressStepId, SavedLogin, WebviewToHost, WizardPreset } from "../protocol.js";
-import { loadAppwriteSnapshot } from "../services/appwriteService.js";
+import type { CreateProjectRequest, HostToWebview, ProgressStepId, SavedConnection, WebviewToHost, WizardPreset } from "../protocol.js";
+import { loadAppwriteSnapshot, switchSession } from "../services/appwriteService.js";
 import { formatCommandError, ProjectCreateError } from "../services/errors.js";
-import { loadGithubSnapshot } from "../services/gitService.js";
+import { loadGithubSnapshot, scanRemoteRepository, switchGithubLogin } from "../services/gitService.js";
 import { createProject } from "../services/projectCreator.js";
 import { parseCreateRequest } from "../services/requestParser.js";
 import { loadTemplateCatalog } from "../services/templateCatalog.js";
 import { runLogin, type AppwriteCredentials, type LoginProvider } from "../services/cliLogin.js";
-import { isCloudEndpoint } from "../services/endpoint.js";
+import { CLOUD_ENDPOINT, connectionId, isCloudEndpoint } from "../services/endpoint.js";
+import { findProjects, scanProjectFolder } from "../services/projectScan.js";
 import { clearFolder, describeFolder, folderState } from "../services/folders.js";
 import { firstFreeName, fixAction, isFixId } from "../services/fixes.js";
 import { assertEndpoint, classifyProjectName, resolveProjectDirectory, validationResult } from "../services/validation.js";
@@ -17,6 +18,10 @@ const INCOMING_TYPES = new Set([
   "ready",
   "pickFolder",
   "validateName",
+  "scanFolder",
+  "scanFolders",
+  "scanRepository",
+  "importProjects",
   "refreshAppwrite",
   "refreshGithub",
   "login",
@@ -48,10 +53,10 @@ export interface WizardHost {
   runInTerminal(title: string, command: string, onClosed: () => void): void;
   openExternal(url: string): void;
   confirm(message: string, action: string): Promise<boolean>;
-  getSavedLogin(): Promise<SavedLogin>;
-  getSavedPassword(): Promise<string | undefined>;
+  listConnections(): Promise<SavedConnection[]>;
+  getSavedPassword(id: string): Promise<string | undefined>;
   saveLogin(details: { endpoint: string; email: string; mfa: string; selfSigned: boolean }, password: string | undefined): Promise<void>;
-  forgetLogin(): Promise<void>;
+  forgetLogin(id: string): Promise<void>;
 }
 
 export async function handleWizardMessage(host: WizardHost, message: unknown): Promise<void> {
@@ -66,7 +71,19 @@ export async function handleWizardMessage(host: WizardHost, message: unknown): P
       await pickFolder(host);
       return;
     case "validateName":
-      await validateName(host, message.rootFolder, message.projectName, message.intent === "add" ? "add" : "create");
+      await validateName(host, message.rootFolder, message.projectName, message.intent === "add" || message.intent === "import" ? "add" : "create");
+      return;
+    case "scanFolder":
+      host.post({ type: "scan", payload: await scanProjectFolder(message.path) });
+      return;
+    case "scanRepository":
+      host.post({ type: "repoScan", payload: await scanRemoteRepository(String(message.remoteUrl ?? "")) });
+      return;
+    case "scanFolders":
+      host.post({ type: "foundProjects", root: message.path, projects: await findProjects(message.path) });
+      return;
+    case "importProjects":
+      await importProjects(host, Array.isArray(message.paths) ? message.paths.filter((item) => typeof item === "string") : []);
       return;
     case "refreshAppwrite":
       host.post({ type: "appwrite", payload: await loadAppwriteSnapshot() });
@@ -76,7 +93,7 @@ export async function handleWizardMessage(host: WizardHost, message: unknown): P
       host.post({ type: "github", payload: await loadGithubSnapshot() });
       return;
     case "login":
-      await handleLogin(host, message.provider, message.action, message.credentials);
+      await handleLogin(host, message.provider, message.action, message.credentials, message.account);
       return;
     case "fix":
       await runFix(host, message);
@@ -94,11 +111,28 @@ export async function handleWizardMessage(host: WizardHost, message: unknown): P
 
 const logins = new Map<LoginProvider, { abort: AbortController; url: string }>();
 
+type LoginCredentialsInput = Extract<WebviewToHost, { type: "login" }>["credentials"];
+type LoginAccountInput = Extract<WebviewToHost, { type: "login" }>["account"];
+
+async function refreshProvider(host: WizardHost, provider: LoginProvider): Promise<void> {
+  if (provider === "appwrite") {
+    host.post({ type: "appwrite", payload: await loadAppwriteSnapshot() });
+    host.post({ type: "catalog", payload: await loadTemplateCatalog() });
+  } else {
+    host.post({ type: "github", payload: await loadGithubSnapshot() });
+  }
+}
+
+async function sendConnections(host: WizardHost): Promise<void> {
+  host.post({ type: "savedConnections", payload: await host.listConnections() });
+}
+
 async function handleLogin(
   host: WizardHost,
   provider: LoginProvider,
-  action: "start" | "cancel" | "open" | "forget",
-  raw?: { endpoint: string; email: string; password: string; mfa: string; code: string; selfSigned: boolean; remember: boolean },
+  action: "start" | "cancel" | "open" | "forget" | "switch",
+  raw?: LoginCredentialsInput,
+  account?: LoginAccountInput,
 ): Promise<void> {
   const current = logins.get(provider);
   if (action === "open") {
@@ -112,19 +146,36 @@ async function handleLogin(
     return;
   }
   if (action === "forget") {
-    await host.forgetLogin();
-    host.post({ type: "savedLogin", payload: await host.getSavedLogin() });
+    if (account?.endpoint) {
+      await host.forgetLogin(connectionId(account.endpoint, account.email ?? ""));
+    }
+    await sendConnections(host);
+    return;
+  }
+  if (action === "switch") {
+    await switchAccount(host, provider, account);
     return;
   }
   let credentials: AppwriteCredentials | undefined;
   if (provider === "appwrite" && raw) {
     try {
-      const endpoint = raw.endpoint.trim() ? assertEndpoint(raw.endpoint) : "";
-      const password = raw.password || (isCloudEndpoint(endpoint) ? "" : (await host.getSavedPassword()) ?? "");
-      credentials = { ...raw, endpoint, email: raw.email.trim(), password };
-      if (!isCloudEndpoint(endpoint) && (!credentials.email || !credentials.password)) {
-        host.post({ type: "login", provider, status: "error", message: "Enter the email and password of your self-hosted Appwrite account." });
-        return;
+      const target = raw.target === "selfhosted" ? "selfhosted" : "cloud";
+      if (target === "cloud") {
+        credentials = { ...raw, target, endpoint: CLOUD_ENDPOINT, email: "", password: "", mfa: "", code: "", selfSigned: false };
+      } else {
+        if (!raw.endpoint.trim()) {
+          throw new Error("Enter the endpoint of your self-hosted Appwrite, for example https://appwrite.example.com/v1.");
+        }
+        const endpoint = assertEndpoint(raw.endpoint);
+        if (isCloudEndpoint(endpoint)) {
+          throw new Error("That is an Appwrite Cloud endpoint. Choose Appwrite Cloud to sign in through your browser.");
+        }
+        const email = raw.email.trim();
+        const password = raw.password || (await host.getSavedPassword(connectionId(endpoint, email))) || "";
+        if (!email || !password) {
+          throw new Error("Enter the email and password of your self-hosted Appwrite account.");
+        }
+        credentials = { ...raw, target, endpoint, email, password };
       }
     } catch (error) {
       host.post({ type: "login", provider, status: "error", message: error instanceof Error ? error.message : "The endpoint is invalid." });
@@ -142,21 +193,16 @@ async function handleLogin(
       host.openExternal(device.url);
     }, entry.abort.signal, credentials);
     host.post({ type: "login", provider, status: "done" });
-    if (provider === "appwrite" && raw) {
-      if (raw.remember) {
-        const typed = raw.password.length > 0 ? raw.password : undefined;
-        await host.saveLogin({ endpoint: credentials?.endpoint ?? "", email: raw.email.trim(), mfa: raw.mfa, selfSigned: raw.selfSigned }, typed);
-      } else {
-        await host.forgetLogin();
+    if (credentials?.target === "selfhosted") {
+      if (raw?.remember) {
+        await host.saveLogin(
+          { endpoint: credentials.endpoint, email: credentials.email, mfa: credentials.mfa, selfSigned: credentials.selfSigned },
+          raw?.password ? raw.password : undefined,
+        );
       }
-      host.post({ type: "savedLogin", payload: await host.getSavedLogin() });
+      await sendConnections(host);
     }
-    if (provider === "appwrite") {
-      host.post({ type: "appwrite", payload: await loadAppwriteSnapshot() });
-      host.post({ type: "catalog", payload: await loadTemplateCatalog() });
-    } else {
-      host.post({ type: "github", payload: await loadGithubSnapshot() });
-    }
+    await refreshProvider(host, provider);
   } catch (error) {
     host.post({
       type: "login",
@@ -168,6 +214,43 @@ async function handleLogin(
     if (logins.get(provider) === entry) {
       logins.delete(provider);
     }
+  }
+}
+
+/** Makes another signed-in account the active one. A dead Appwrite session is renewed with the saved password when there is one. */
+async function switchAccount(host: WizardHost, provider: LoginProvider, account?: LoginAccountInput): Promise<void> {
+  try {
+    if (provider === "github") {
+      if (!account?.login) {
+        return;
+      }
+      await switchGithubLogin(account.login);
+    } else {
+      const endpoint = account?.endpoint ?? "";
+      const email = account?.email ?? "";
+      if (!endpoint) {
+        return;
+      }
+      try {
+        await switchSession(endpoint, email);
+        const snapshot = await loadAppwriteSnapshot();
+        if (!snapshot.loggedIn) {
+          throw new Error("The stored session is no longer valid.");
+        }
+      } catch (error) {
+        const password = await host.getSavedPassword(connectionId(endpoint, email));
+        if (!password || isCloudEndpoint(endpoint)) {
+          throw new Error(`${error instanceof Error ? error.message : "Switching failed."} Sign in to ${email || endpoint} again.`);
+        }
+        const saved = (await host.listConnections()).find((item) => item.id === connectionId(endpoint, email));
+        await handleLogin(host, "appwrite", "start", { target: "selfhosted", endpoint, email, password: "", mfa: "", code: "", selfSigned: saved?.selfSigned === true, remember: true });
+        return;
+      }
+    }
+    host.post({ type: "login", provider, status: "idle" });
+    await refreshProvider(host, provider);
+  } catch (error) {
+    host.post({ type: "login", provider, status: "error", message: error instanceof Error ? error.message : "Switching failed." });
   }
 }
 
@@ -232,10 +315,37 @@ async function sendInit(host: WizardHost): Promise<void> {
       catalog,
       appwrite,
       github,
-      login: await host.getSavedLogin(),
+      connections: await host.listConnections(),
       preset: host.getPreset(),
     },
   });
+}
+
+/** Adds folders that already hold a project to the list of projects, after checking each once more. */
+async function importProjects(host: WizardHost, folders: string[]): Promise<void> {
+  let count = 0;
+  let last = "";
+  for (const folder of folders) {
+    const scan = await scanProjectFolder(folder);
+    if (!scan.exists) {
+      host.post({ type: "failed", message: `The folder ${folder} does not exist.` });
+      return;
+    }
+    if (scan.appwrite.error) {
+      host.post({ type: "failed", message: `${folder}: ${scan.appwrite.error}` });
+      return;
+    }
+    await host.rememberCreatedProject({
+      name: scan.name,
+      path: scan.path,
+      projectId: scan.appwrite.projectId,
+      endpoint: scan.appwrite.endpoint,
+      organizationId: scan.appwrite.organizationId,
+    });
+    count += 1;
+    last = scan.path;
+  }
+  host.post({ type: "imported", projectPath: last, count });
 }
 
 async function pickFolder(host: WizardHost): Promise<void> {

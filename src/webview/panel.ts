@@ -1,10 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as vscode from "vscode";
-import { LAST_ROOT_STATE_KEY, type HostToWebview, type SavedLogin, type WizardPreset } from "../protocol.js";
+import { LAST_ROOT_STATE_KEY, type HostToWebview, type SavedConnection, type WizardPreset } from "../protocol.js";
 
 const LOGIN_STATE_KEY = "projectCreator.appwriteLogin";
 const LOGIN_PASSWORD_KEY = "projectCreator.appwriteLoginPassword";
+const CONNECTIONS_KEY = "projectCreator.appwriteConnections";
+const passwordKey = (id: string): string => `${LOGIN_PASSWORD_KEY}.${id}`;
+import { connectionId, isCloudEndpoint } from "../services/endpoint.js";
 import { handleWizardMessage, type WizardHost } from "./router.js";
 
 export class ProjectWizardPanel implements WizardHost {
@@ -161,33 +164,52 @@ export class ProjectWizardPanel implements WizardHost {
     this.context.subscriptions.push(subscription);
   }
 
-  async getSavedLogin(): Promise<SavedLogin> {
-    const stored = this.context.globalState.get<Partial<SavedLogin>>(LOGIN_STATE_KEY);
-    const passwordSaved = (await this.context.secrets.get(LOGIN_PASSWORD_KEY)) !== undefined;
-    return {
-      saved: Boolean(stored) || passwordSaved,
-      endpoint: stored?.endpoint ?? "",
-      email: stored?.email ?? "",
-      mfa: stored?.mfa ?? "",
-      selfSigned: stored?.selfSigned === true,
-      passwordSaved,
-    };
+  private storedConnections(): Array<Omit<SavedConnection, "passwordSaved">> {
+    return this.context.globalState.get<Array<Omit<SavedConnection, "passwordSaved">>>(CONNECTIONS_KEY) ?? [];
   }
 
-  getSavedPassword(): Promise<string | undefined> {
-    return Promise.resolve(this.context.secrets.get(LOGIN_PASSWORD_KEY));
-  }
-
-  async saveLogin(details: { endpoint: string; email: string; mfa: string; selfSigned: boolean }, password: string | undefined): Promise<void> {
-    await this.context.globalState.update(LOGIN_STATE_KEY, details);
-    if (password !== undefined) {
-      await this.context.secrets.store(LOGIN_PASSWORD_KEY, password);
+  /** Moves the single sign-in of earlier versions into the list of saved connections. */
+  private async migrateLegacyLogin(): Promise<void> {
+    const legacy = this.context.globalState.get<{ endpoint?: string; email?: string; mfa?: string; selfSigned?: boolean }>(LOGIN_STATE_KEY);
+    if (!legacy) {
+      return;
+    }
+    const password = await this.context.secrets.get(LOGIN_PASSWORD_KEY);
+    await this.context.globalState.update(LOGIN_STATE_KEY, undefined);
+    await this.context.secrets.delete(LOGIN_PASSWORD_KEY);
+    if (legacy.endpoint && legacy.email && !isCloudEndpoint(legacy.endpoint)) {
+      await this.saveLogin(
+        { endpoint: legacy.endpoint, email: legacy.email, mfa: legacy.mfa ?? "", selfSigned: legacy.selfSigned === true },
+        password,
+      );
     }
   }
 
-  async forgetLogin(): Promise<void> {
-    await this.context.globalState.update(LOGIN_STATE_KEY, undefined);
-    await this.context.secrets.delete(LOGIN_PASSWORD_KEY);
+  async listConnections(): Promise<SavedConnection[]> {
+    await this.migrateLegacyLogin();
+    const result: SavedConnection[] = [];
+    for (const item of this.storedConnections()) {
+      result.push({ ...item, passwordSaved: (await this.context.secrets.get(passwordKey(item.id))) !== undefined });
+    }
+    return result;
+  }
+
+  getSavedPassword(id: string): Promise<string | undefined> {
+    return Promise.resolve(this.context.secrets.get(passwordKey(id)));
+  }
+
+  async saveLogin(details: { endpoint: string; email: string; mfa: string; selfSigned: boolean }, password: string | undefined): Promise<void> {
+    const id = connectionId(details.endpoint, details.email);
+    const others = this.storedConnections().filter((item) => item.id !== id);
+    await this.context.globalState.update(CONNECTIONS_KEY, [...others, { id, ...details }]);
+    if (password !== undefined) {
+      await this.context.secrets.store(passwordKey(id), password);
+    }
+  }
+
+  async forgetLogin(id: string): Promise<void> {
+    await this.context.globalState.update(CONNECTIONS_KEY, this.storedConnections().filter((item) => item.id !== id));
+    await this.context.secrets.delete(passwordKey(id));
   }
 
   async confirm(message: string, action: string): Promise<boolean> {

@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { buildEnv } from "./cliEnv.js";
-import { isCloudEndpoint } from "./endpoint.js";
 import { redactSecrets } from "./errors.js";
 
 export type LoginProvider = "appwrite" | "github";
@@ -25,6 +24,7 @@ export function parseDeviceCode(provider: LoginProvider, output: string): Device
 }
 
 export interface AppwriteCredentials {
+  target: "cloud" | "selfhosted";
   endpoint: string;
   email: string;
   password: string;
@@ -39,7 +39,7 @@ export function loginCommand(provider: LoginProvider, credentials?: AppwriteCred
     if (credentials?.endpoint) {
       args.push("--endpoint", credentials.endpoint);
     }
-    if (credentials && !isCloudEndpoint(credentials.endpoint)) {
+    if (credentials && credentials.target === "selfhosted") {
       args.push("--email", credentials.email, "--password", credentials.password, "--self-signed", credentials.selfSigned ? "true" : "false");
       if (credentials.mfa && credentials.code) {
         args.push("--mfa", credentials.mfa, "--code", credentials.code);

@@ -286,3 +286,73 @@ code {
   letter-spacing: 0.12em;
   user-select: all;
 }
+
+.account-card {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  border-radius: 8px;
+}
+
+.account-card h3,
+.account-card h4 {
+  margin: 0 0 8px;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.account-label {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.account-card {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  border-radius: 8px;
+}
+
+.account-card h3,
+.account-card h4 {
+  margin: 0 0 8px;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.account-label {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.scan-list {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scan-row {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  border-radius: 8px;
+}
+
+.scan-row p {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.scan-row.missing strong {
+  opacity: 0.75;
+}

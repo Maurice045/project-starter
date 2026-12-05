@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { AppwriteOrganization, AppwriteProjectSummary, AppwriteSnapshot } from "../protocol.js";
+import type { AppwriteOrganization, AppwriteProjectSummary, AppwriteSession, AppwriteSnapshot } from "../protocol.js";
 import {
   mergeProjectConfig,
   minimalAppwriteConfig,
@@ -8,6 +8,7 @@ import {
   type AppwriteConfigValues,
 } from "./appwriteConfig.js";
 import { runCommand, type CommandRequest, type CommandResult } from "./cliEnv.js";
+import { connectionId } from "./endpoint.js";
 import { CliNotFoundError, formatCommandError, isAuthFailure, isUnknownCommand } from "./errors.js";
 import { pathExists } from "./fsUtil.js";
 import { asRecord, extractJson, readString } from "./jsonOutput.js";
@@ -33,6 +34,7 @@ export async function loadAppwriteSnapshot(signal?: AbortSignal): Promise<Appwri
     message: "",
     organizations: [],
     projects: [],
+    sessions: [],
   };
   try {
     await runCommand("appwrite", ["-v"], { signal });
@@ -41,9 +43,10 @@ export async function loadAppwriteSnapshot(signal?: AbortSignal): Promise<Appwri
   }
   try {
     const identity = await readIdentity(signal);
-    const [organizations, projects] = await Promise.all([
+    const [organizations, projects, sessions] = await Promise.all([
       listOrganizations(signal),
       listProjects(signal),
+      listSessions(signal),
     ]);
     return {
       installed: true,
@@ -54,6 +57,7 @@ export async function loadAppwriteSnapshot(signal?: AbortSignal): Promise<Appwri
       message: "",
       organizations,
       projects,
+      sessions,
     };
   } catch (error) {
     const endpoint = await readClientEndpoint(signal);
@@ -61,11 +65,43 @@ export async function loadAppwriteSnapshot(signal?: AbortSignal): Promise<Appwri
       ...empty,
       installed: true,
       endpoint,
+      sessions: await listSessions(signal),
       message: isAuthFailure(error)
         ? "Appwrite CLI is not signed in. Run `appwrite login`."
         : formatCommandError(error),
     };
   }
+}
+
+/** The accounts the CLI has stored sessions for, one per endpoint and email. */
+export async function listSessions(signal?: AbortSignal): Promise<AppwriteSession[]> {
+  try {
+    const result = await runCommand("appwrite", ["sessions", "--json"], { signal });
+    const record = asRecord(extractJson(result.stdout));
+    const rows = record && Array.isArray(record.sessions) ? record.sessions : [];
+    const byAccount = new Map<string, AppwriteSession>();
+    for (const row of rows) {
+      const item = asRecord(row);
+      const endpoint = item ? readString(item, "Endpoint", "endpoint") : "";
+      const email = item ? readString(item, "Email", "email") : "";
+      // API-key sessions have no account email and cannot be switched to by account.
+      if (!item || !endpoint || !email) {
+        continue;
+      }
+      const active = item.Active === true || item.active === true;
+      const key = connectionId(endpoint, email);
+      const known = byAccount.get(key);
+      byAccount.set(key, { endpoint, email, active: active || known?.active === true });
+    }
+    return [...byAccount.values()];
+  } catch {
+    return [];
+  }
+}
+
+/** Makes a stored CLI session the active one. Rejects when that session is no longer valid. */
+export async function switchSession(endpoint: string, email: string, signal?: AbortSignal): Promise<void> {
+  await runCommand("appwrite", ["login", "--switch", "--endpoint", endpoint, "--email", email], { signal });
 }
 
 export async function createAppwriteProject(

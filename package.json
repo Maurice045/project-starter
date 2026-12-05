@@ -2,7 +2,7 @@
   "name": "project-starter",
   "displayName": "Project Starter: for Appwrite & Github Projects",
   "description": "A project starter to quickly create, connect, or manage projects. Create or connect Appwrite projects, sites, and functions. Load Appwrite and GitHub setups from catalog templates and GitHub repositories, without the use of annoying terminal commands.",
-  "version": "0.2.22",
+  "version": "3.0.0",
   "publisher": "code045",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -22,7 +22,8 @@
   ],
   "activationEvents": [
     "onCommand:projectCreator.open",
-    "onView:projectCreator.projects"
+    "onView:projectCreator.projects",
+    "onStartupFinished"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -32,6 +33,18 @@
         "title": "New project",
         "category": "Project Starter",
         "icon": "$(add)"
+      },
+      {
+        "command": "projectCreator.checkForChanges",
+        "title": "Check projects for changes now",
+        "category": "Project Starter",
+        "icon": "$(bell)"
+      },
+      {
+        "command": "projectCreator.filterProjects",
+        "title": "Filter projects",
+        "category": "Project Starter",
+        "icon": "$(filter)"
       },
       {
         "command": "projectCreator.refreshProjects",
@@ -88,6 +101,33 @@
         "icon": "$(symbol-method)"
       }
     ],
+    "configuration": {
+      "title": "Project Starter",
+      "properties": {
+        "projectCreator.alerts.config.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Periodically check whether appwrite.config.json of the listed projects is still aligned with the Appwrite project, and notify when it is not."
+        },
+        "projectCreator.alerts.config.intervalMinutes": {
+          "type": "number",
+          "default": 60,
+          "minimum": 5,
+          "description": "Minutes between two config checks (at least 5). Each check pulls the remote configuration through the Appwrite CLI."
+        },
+        "projectCreator.alerts.git.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Periodically fetch the Git remote of the listed projects and notify when it has new commits."
+        },
+        "projectCreator.alerts.git.intervalMinutes": {
+          "type": "number",
+          "default": 15,
+          "minimum": 5,
+          "description": "Minutes between two Git checks (at least 5)."
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {
@@ -115,6 +155,16 @@
       "view/title": [
         {
           "command": "projectCreator.open",
+          "when": "view == projectCreator.projects && projectCreator.hasProjects",
+          "group": "navigation"
+        },
+        {
+          "command": "projectCreator.checkForChanges",
+          "when": "view == projectCreator.projects && projectCreator.hasProjects",
+          "group": "navigation"
+        },
+        {
+          "command": "projectCreator.filterProjects",
           "when": "view == projectCreator.projects && projectCreator.hasProjects",
           "group": "navigation"
         },
