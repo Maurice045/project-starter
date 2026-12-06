@@ -11,6 +11,7 @@ import { scanProjectFolder } from "../services/projectScan.js";
 import { readGitRemote } from "../sidebar/projectTree.js";
 import { appwriteConsoleUrl, appwriteResourceUrl, githubWebUrl } from "./externalLinks.js";
 import { readProjectSettings, updateGitSettings, updateProjectName, updateResourceSettings } from "../sidebar/projectConfig.js";
+import { checkGitBehind } from "../services/changeCheck.js";
 import { applyAlignState, loadAlignState, readAlignActions, renderAlign, renderAlignMessage, type AlignState } from "./alignPanel.js";
 import { getAlertPrefs, isNonAppwrite, minutes, saveAlertPrefs, type ConfigAlert } from "../services/projectFlags.js";
 import { renderDetails, renderDomains, renderResourceList } from "./detailsView.js";
@@ -181,6 +182,7 @@ export class DetailsPanel {
       return;
     }
     if (request.type === "resourcesReady" && view.kind === "project") {
+      void this.checkGitDivergence(view.projectPath);
       await this.loadResourceLists(view.projectPath);
       return;
     }
@@ -353,6 +355,21 @@ export class DetailsPanel {
     }
   }
 
+  private postDivergence(scope: "appwrite" | "github", text: string): void {
+    void this.panel.webview.postMessage({ type: "divergence", scope, text });
+  }
+
+  /** Warns on the GitHub tab when the local branch and its remote branch are not at the same commit. */
+  private async checkGitDivergence(projectPath: string): Promise<void> {
+    const result = await checkGitBehind(projectPath);
+    if (!result || (result.behind === 0 && result.ahead === 0)) {
+      this.postDivergence("github", "");
+      return;
+    }
+    const parts = [result.behind > 0 ? `${result.behind} commit${result.behind === 1 ? "" : "s"} behind` : "", result.ahead > 0 ? `${result.ahead} commit${result.ahead === 1 ? "" : "s"} ahead of` : ""].filter(Boolean);
+    this.postDivergence("github", `Local is ${parts.join(" and ")} ${result.upstream}.`);
+  }
+
   private async loadSchema(projectPath: string): Promise<void> {
     this.schema.loading = true;
     this.schema.error = undefined;
@@ -390,6 +407,8 @@ export class DetailsPanel {
     };
     const failure = this.schema.failure;
     const withFailure = (scope: SchemaScope): string => (failure?.scope === scope && !loading ? renderSchemaFailure(failure.text) : "") + html(scope);
+    const count = this.schema.state?.diffs.length ?? 0;
+    this.postDivergence("appwrite", count > 0 ? `appwrite.config.json differs from the Appwrite project (${count} difference${count === 1 ? "" : "s"}).` : "");
     void this.panel.webview.postMessage({ type: "schemaHtml", database: withFailure("database"), storage: withFailure("storage") });
   }
 

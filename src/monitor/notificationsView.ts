@@ -1,3 +1,7 @@
+import type { LogEntry } from "./notificationLog.js";
+
+export type NotificationsTab = "active" | "log";
+
 export interface NotificationRow {
   /** "config" or "git". */
   kind: "config" | "git";
@@ -31,6 +35,16 @@ button.link:hover { background: transparent; text-decoration: underline; }
 button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 .muted { color: var(--vscode-descriptionForeground); }
 .card { padding: 14px 18px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border)); border-radius: 12px; display: grid; gap: 8px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border)); }
+button.tab { padding: 6px 14px; color: var(--vscode-foreground); background: transparent; border-radius: 6px 6px 0 0; border-bottom: 2px solid transparent; }
+button.tab:hover { background: var(--vscode-toolbar-hoverBackground); }
+button.tab[aria-selected="true"] { border-bottom-color: var(--vscode-focusBorder); font-weight: 650; }
+.badge { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 5px; border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 0.75rem; text-align: center; }
+.entry { align-items: flex-start; }
+.entry.unseen { border-left: 3px solid var(--vscode-focusBorder); padding-left: 10px; }
+.entry.seen { opacity: 0.65; }
+.entry .text { display: grid; gap: 2px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .path { color: var(--vscode-descriptionForeground); font-size: 0.85rem; word-break: break-all; }
 ul { margin: 0; padding: 0; list-style: none; display: grid; }
 li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border)); }
@@ -41,17 +55,35 @@ const vscode = acquireVsCodeApi();
 document.body.addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target.closest("[data-action]") : null;
   if (!target) return;
-  vscode.postMessage({ type: target.dataset.action, path: target.dataset.path, kind: target.dataset.kind });
+  vscode.postMessage({ type: target.dataset.action, path: target.dataset.path, kind: target.dataset.kind, id: target.dataset.id });
 });
 `;
 
 /** The overview of every active notification, grouped by project. */
-export function renderNotifications(projects: readonly NotificationProject[], nonce: string, cspSource: string): string {
+export function renderNotifications(projects: readonly NotificationProject[], log: readonly LogEntry[], tab: NotificationsTab, nonce: string, cspSource: string): string {
   const csp = `default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'`;
-  const body = projects.length === 0
+  const unseen = log.filter((entry) => !entry.seen).length;
+  const tabs = `<div class="tabs" role="tablist"><button type="button" class="tab" role="tab" aria-selected="${tab === "active"}" data-action="tab" data-kind="active">Active</button><button type="button" class="tab" role="tab" aria-selected="${tab === "log"}" data-action="tab" data-kind="log">Log${unseen > 0 ? `<span class="badge">${unseen}</span>` : ""}</button></div>`;
+  const active = projects.length === 0
     ? `<p class="muted">No notifications are switched on. Open the details of a project (with an Appwrite project or Git remote linked) and use its Notifications card.</p>`
     : projects.map((project) => `<section class="card"><div><button type="button" class="link" data-action="details" data-path="${escapeAttr(project.path)}">${escapeText(project.name)}</button><p class="path">${escapeText(project.path)}</p></div><ul>${project.rows.map((row) => `<li><span>${escapeText(row.label)} <span class="muted">· every ${row.minutes} min${row.own ? "" : " (default)"}</span></span><button type="button" class="secondary" data-action="off" data-kind="${row.kind}" data-path="${escapeAttr(project.path)}">Turn off</button></li>`).join("")}</ul></section>`).join("");
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Notifications</title><style>${CSS}</style></head><body><main><header><button type="button" class="secondary" data-action="dashboard">← Dashboard</button><h1>Notifications</h1><button type="button" class="secondary" data-action="check">Check now</button></header>${body}</main><script nonce="${nonce}">${SCRIPT}</script></body></html>`;
+  const body = tab === "log" ? renderLog(log, unseen) : active;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Notifications</title><style>${CSS}</style></head><body><main><header><button type="button" class="secondary" data-action="dashboard">← Dashboard</button><h1>Notifications</h1><button type="button" class="secondary" data-action="check">Check now</button></header>${tabs}${body}</main><script nonce="${nonce}">${SCRIPT}</script></body></html>`;
+}
+
+function renderLog(log: readonly LogEntry[], unseen: number): string {
+  if (log.length === 0) {
+    return `<p class="muted">No notifications received yet.</p>`;
+  }
+  const toolbar = `<div class="actions"><button type="button" class="secondary" data-action="seenAll"${unseen === 0 ? " disabled" : ""}>Mark all as seen</button><button type="button" class="secondary" data-action="clearLog">Clear log</button></div>`;
+  const rows = log.map((entry) => {
+    const solve = entry.kind === "config"
+      ? `<button type="button" data-action="align" data-path="${escapeAttr(entry.projectPath)}">Align config</button>`
+      : `<button type="button" data-action="details" data-path="${escapeAttr(entry.projectPath)}">Open project</button>`;
+    const seen = entry.seen ? "" : `<button type="button" class="secondary" data-action="seen" data-id="${escapeAttr(entry.id)}">Mark as seen</button>`;
+    return `<li class="entry ${entry.seen ? "seen" : "unseen"}"><div class="text"><span>${escapeText(entry.message)}</span><span class="muted">${escapeText(new Date(entry.time).toLocaleString())} · ${entry.kind === "config" ? "Config" : "Git"}</span></div><div class="actions">${seen}${solve}</div></li>`;
+  }).join("");
+  return `<section class="card">${toolbar}<ul>${rows}</ul></section>`;
 }
 
 function escapeText(value: string): string {

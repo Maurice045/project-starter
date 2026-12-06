@@ -31,9 +31,23 @@ test("hasActiveAlert", () => {
 });
 
 test("the overview lists active notifications and escapes names", () => {
-  const html = renderNotifications([{ name: "A<b>", path: "/w/a", rows: [{ kind: "git", label: "Git", minutes: 15, own: false }] }], "n", "csp");
+  const html = renderNotifications([{ name: "A<b>", path: "/w/a", rows: [{ kind: "git", label: "Git", minutes: 15, own: false }] }], [], "active", "n", "csp");
   assert.match(html, /A&lt;b&gt;/);
   assert.match(html, /every 15 min \(default\)/);
   assert.match(html, /data-action="off" data-kind="git"/);
-  assert.match(renderNotifications([], "n", "csp"), /No notifications are switched on/);
+  assert.match(renderNotifications([], [], "active", "n", "csp"), /No notifications are switched on/);
+});
+
+test("the log tab shows unseen entries with a seen button and an align button", () => {
+  const log = [
+    { id: "1", time: 1, kind: "config" as const, projectName: "A", projectPath: "/w/a", message: "A <differs>", seen: false },
+    { id: "2", time: 2, kind: "git" as const, projectName: "B", projectPath: "/w/b", message: "B behind", seen: true },
+  ];
+  const html = renderNotifications([], log, "log", "n", "csp");
+  assert.match(html, /A &lt;differs&gt;/);
+  assert.match(html, /data-action="seen" data-id="1"/);
+  assert.doesNotMatch(html, /data-action="seen" data-id="2"/);
+  assert.match(html, /data-action="align" data-path="\/w\/a"/);
+  assert.match(html, /data-action="details" data-path="\/w\/b"/);
+  assert.match(renderNotifications([], [], "log", "n", "csp"), /No notifications received yet/);
 });

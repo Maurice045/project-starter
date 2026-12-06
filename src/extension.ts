@@ -10,6 +10,7 @@ import { DashboardPanel } from "./dashboard/dashboardPanel.js";
 import { AccountsPanel } from "./webview/accountsPanel.js";
 import { AutoAdd } from "./monitor/autoAdd.js";
 import { ChangeMonitor } from "./monitor/changeMonitor.js";
+import { notificationLog } from "./monitor/notificationLog.js";
 import { NotificationsPanel } from "./monitor/notificationsPanel.js";
 import { ToolsPanel } from "./tools/toolsPanel.js";
 import { recheckProject } from "./services/recheck.js";
@@ -59,6 +60,7 @@ export function activate(context: vscode.ExtensionContext): void {
     void vscode.commands.executeCommand("setContext", "projectCreator.filterActive", filter !== "all");
   };
 
+  notificationLog.init(context);
   const monitor = new ChangeMonitor(context, store, output);
   context.subscriptions.push(monitor);
   context.subscriptions.push(new AutoAdd(store, output, () => projectsTree.refresh()));

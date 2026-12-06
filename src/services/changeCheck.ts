@@ -24,6 +24,8 @@ export interface GitBehind {
   root: string;
   upstream: string;
   behind: number;
+  /** Local commits the upstream branch does not have yet. */
+  ahead: number;
   /** The commit the upstream branch is at; changes when new commits arrive. */
   upstreamCommit: string;
   subjects: string[];
@@ -50,9 +52,10 @@ export async function checkGitBehind(folder: string, signal?: AbortSignal): Prom
     const upstream = await git(root, ["rev-parse", "--abbrev-ref", "@{u}"], signal);
     await git(root, ["fetch", "--quiet"], signal, 90_000);
     const behind = Number.parseInt(await git(root, ["rev-list", "--count", "HEAD..@{u}"], signal), 10);
+    const ahead = Number.parseInt(await git(root, ["rev-list", "--count", "@{u}..HEAD"], signal), 10);
     const upstreamCommit = await git(root, ["rev-parse", "@{u}"], signal);
     const log = behind > 0 ? await git(root, ["log", "--format=%s", "-n", "3", "HEAD..@{u}"], signal) : "";
-    return { root, upstream, behind: Number.isFinite(behind) ? behind : 0, upstreamCommit, subjects: log.split("\n").filter((line) => line.length > 0) };
+    return { root, upstream, behind: Number.isFinite(behind) ? behind : 0, ahead: Number.isFinite(ahead) ? ahead : 0, upstreamCommit, subjects: log.split("\n").filter((line) => line.length > 0) };
   } catch {
     return undefined;
   }

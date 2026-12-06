@@ -6,6 +6,7 @@ import { checkGitBehind, diffSignature, projectIntervalMs, pullFastForward } fro
 import { formatCommandError } from "../services/errors.js";
 import { detectKinds } from "../services/projectScan.js";
 import { getAlertPrefs } from "../services/projectFlags.js";
+import { notificationLog } from "./notificationLog.js";
 import type { CreatedProjectStore } from "../sidebar/projectTree.js";
 
 type Kind = "config" | "git";
@@ -168,8 +169,10 @@ export class ChangeMonitor implements vscode.Disposable {
       return 0;
     }
     await this.remember(key, signature);
+    const text = `${project.name}: appwrite.config.json no longer matches the Appwrite project (${diffs.length} difference${diffs.length === 1 ? "" : "s"}).`;
+    await notificationLog.add({ kind: "config", projectName: project.name, projectPath: project.path, message: text });
     void vscode.window.showWarningMessage(
-      `${project.name}: appwrite.config.json no longer matches the Appwrite project (${diffs.length} difference${diffs.length === 1 ? "" : "s"}).`,
+      text,
       "Review differences",
     ).then((choice) => {
       if (choice === "Review differences") {
@@ -223,8 +226,10 @@ export class ChangeMonitor implements vscode.Disposable {
     }
     await this.remember(key, result.upstreamCommit);
     const latest = result.subjects[0] ? ` Latest: ${result.subjects[0]}` : "";
+    const text = `${project.name} (${path.basename(result.root)}): ${result.behind} new commit${result.behind === 1 ? "" : "s"} on ${result.upstream}.${latest}`;
+    await notificationLog.add({ kind: "git", projectName: project.name, projectPath: project.path, message: text });
     void vscode.window.showInformationMessage(
-      `${project.name} (${path.basename(result.root)}): ${result.behind} new commit${result.behind === 1 ? "" : "s"} on ${result.upstream}.${latest}`,
+      text,
       "Pull (fast-forward)",
     ).then(async (choice) => {
       if (choice !== "Pull (fast-forward)") {

@@ -57,6 +57,8 @@ h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 button { padding: 6px 14px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; border-radius: 6px; font: inherit; cursor: pointer; }
 button.icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; }
+button.bell { position: relative; }
+.badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 0.7rem; line-height: 16px; text-align: center; }
 button:hover { background: var(--vscode-button-hoverBackground); }
 button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
 button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
@@ -149,7 +151,7 @@ document.getElementById("filter").addEventListener("change", (event) => { filter
 apply();
 `;
 
-export function renderDashboard(projects: readonly DashboardProject[], info: DashboardInfo, nonce: string, cspSource: string, scan?: ScanView, prefs: { view: string; filter: string } = { view: "list", filter: "all" }): string {
+export function renderDashboard(projects: readonly DashboardProject[], info: DashboardInfo, nonce: string, cspSource: string, scan?: ScanView, prefs: { view: string; filter: string } = { view: "list", filter: "all" }, unseen = 0): string {
   const csp = `default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'`;
   const ordered = [...projects].sort((a, b) => Number(b.favourite === true) - Number(a.favourite === true));
   const cards = ordered.map(renderProject).join("");
@@ -159,7 +161,7 @@ export function renderDashboard(projects: readonly DashboardProject[], info: Das
 <button type="button" data-action="add">Add new</button>
 <button type="button" class="secondary" data-action="scan">Scan for projects</button>
 <button type="button" class="secondary icon" data-action="tools" title="Tools" aria-label="Tools">${ICONS.tools}</button>
-<button type="button" class="secondary icon" data-action="notifications" title="Notifications" aria-label="Notifications">${ICONS.notifications}</button>
+<button type="button" class="secondary icon bell" data-action="notifications" title="${unseen > 0 ? `Notifications (${unseen} new)` : "Notifications"}" aria-label="${unseen > 0 ? `Notifications, ${unseen} new` : "Notifications"}">${ICONS.notifications}${unseen > 0 ? `<span class="badge">${unseen > 99 ? "99+" : unseen}</span>` : ""}</button>
 <button type="button" class="secondary icon" data-action="accounts" title="Accounts" aria-label="Accounts">${ICONS.accounts}</button>
 <button type="button" class="secondary icon" data-action="settings" title="Settings" aria-label="Settings">${ICONS.settings}</button>
 </div></header>

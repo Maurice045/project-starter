@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { detectKinds, findProjects } from "../services/projectScan.js";
 import type { ProjectScan } from "../protocol.js";
 import type { CreatedProjectStore } from "../sidebar/projectTree.js";
+import { notificationLog } from "../monitor/notificationLog.js";
 import { windowStatus } from "../services/windowRegistry.js";
 import { LINKS, renderDashboard, type DashboardProject, type ScanView } from "./dashboardView.js";
 
@@ -30,6 +31,8 @@ export class DashboardPanel {
         void this.paint();
       }
     });
+    const logSubscription = notificationLog.onDidChange(() => this.schedulePaint());
+    this.panel.onDidDispose(() => logSubscription.dispose());
     void this.paint();
   }
 
@@ -74,6 +77,7 @@ export class DashboardPanel {
       this.panel.webview.cspSource,
       this.scanView,
       this.store.getDashboardPrefs(),
+      notificationLog.unseen(),
     );
   }
 

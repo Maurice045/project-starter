@@ -2,6 +2,14 @@
 
 All notable changes to **Project Starter: for Appwrite & Github Projects**.
 
+## 3.4.0 — 2026-12-06
+
+### Added
+
+- **Notification count on the bell.** The bell on the dashboard shows how many received notifications you have not marked as seen.
+- **Notification log.** The notifications overview has a new **Log** tab with every notification that was received, kept across sessions. Mark one (or all) as seen, clear the log, or jump straight to the align view of the project to solve the differences (for Git notifications: to the project details).
+- **Local differs from remote warning.** The project details show "Your local version differs from the remote version" at the top of the Appwrite tab (config differs from Appwrite, with an align button) and of the GitHub tab (local branch is behind or ahead of its upstream).
+
 ## 3.3.2 — 2026-12-06
 
 ### Changed
