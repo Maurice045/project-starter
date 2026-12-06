@@ -35,8 +35,9 @@ export const LINKS = {
 } as const;
 
 const ICONS = {
-  accounts: `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 1.5c-2.5 0-5 1.2-5 3.2V14h10v-1.3c0-2-2.5-3.2-5-3.2Z"/></svg>`,
   notifications: `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 1.5a.75.75 0 0 1 .75.75v.6A4 4 0 0 1 12 6.8V10l1.5 2v.75h-11V12L4 10V6.8a4 4 0 0 1 3.25-3.95v-.6A.75.75 0 0 1 8 1.5ZM6.5 13.5h3a1.5 1.5 0 0 1-3 0Z"/></svg>`,
+  tools: `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M10.5 1.5a3.5 3.5 0 0 0-3.2 4.9L1.7 12a1.4 1.4 0 0 0 2 2l5.6-5.6a3.5 3.5 0 0 0 4.9-3.2c0-.4-.1-.8-.2-1.100L11.900 6 10 4.100l1.900-1.900c-.4-.4-.9-.7-1.400-.7Z"/></svg>`,
+  accounts: `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 1.5c-2.5 0-5 1.2-5 3.2V14h10v-1.3c0-2-2.5-3.2-5-3.2Z"/></svg>`,
   star: `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 1.2l2 4.3 4.7.6-3.5 3.2.9 4.6L8 11.5l-4.1 2.4.9-4.6L1.3 6.1 6 5.5Z"/></svg>`,
   archive: `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M1.5 2.5h13v3h-13v-3Zm1 4h11v7h-11v-7Zm3 1.5v1.5h5V8h-5Z"/></svg>`,
   list: `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M2 3h12v2H2V3Zm0 4h12v2H2V7Zm0 4h12v2H2v-2Z"/></svg>`,
@@ -105,11 +106,12 @@ a { color: var(--vscode-textLink-foreground); }
 
 const SCRIPT = `
 const vscode = acquireVsCodeApi();
-const saved = vscode.getState() || {};
+const saved = { view: document.body.dataset.view, filter: document.body.dataset.filter };
 const filterValues = ["git", "appwrite", "archived"];
 let view = saved.view === "grid" ? "grid" : "list";
 let filter = filterValues.includes(saved.filter) ? saved.filter : "all";
 const list = document.getElementById("projects");
+function remember() { vscode.postMessage({ type: "prefs", view, filter }); }
 function apply() {
   list.className = "projects " + view;
   for (const button of document.querySelectorAll(".view")) button.setAttribute("aria-pressed", String(button.dataset.view === view));
@@ -125,12 +127,11 @@ function apply() {
   document.getElementById("none").textContent = filter === "archived" ? "No archived projects." : (list.children.length === 0 ? "No projects yet. Choose Add new to create or add one." : "No projects match this filter.");
   const showExcluded = document.getElementById("showExcluded");
   for (const row of document.querySelectorAll("[data-scan-item]")) row.hidden = row.dataset.excluded === "1" && !(showExcluded && showExcluded.checked);
-  vscode.setState({ view, filter });
 }
 document.body.addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target.closest("button") : null;
   if (!target) return;
-  if (target.dataset.view) { view = target.dataset.view; apply(); return; }
+  if (target.dataset.view) { view = target.dataset.view; apply(); remember(); return; }
   if (target.dataset.action === "scanAdd") {
     const rows = [...document.querySelectorAll("[data-scan-item]")];
     const add = rows.filter((row) => row.querySelector(".pick").checked).map((row) => row.dataset.path);
@@ -143,11 +144,11 @@ document.body.addEventListener("click", (event) => {
 document.body.addEventListener("change", (event) => {
   if (event.target && event.target.id === "showExcluded") apply();
 });
-document.getElementById("filter").addEventListener("change", (event) => { filter = event.target.value; apply(); });
+document.getElementById("filter").addEventListener("change", (event) => { filter = event.target.value; apply(); remember(); });
 apply();
 `;
 
-export function renderDashboard(projects: readonly DashboardProject[], info: DashboardInfo, nonce: string, cspSource: string, scan?: ScanView): string {
+export function renderDashboard(projects: readonly DashboardProject[], info: DashboardInfo, nonce: string, cspSource: string, scan?: ScanView, prefs: { view: string; filter: string } = { view: "list", filter: "all" }): string {
   const csp = `default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'`;
   const ordered = [...projects].sort((a, b) => Number(b.favourite === true) - Number(a.favourite === true));
   const cards = ordered.map(renderProject).join("");
@@ -156,8 +157,9 @@ export function renderDashboard(projects: readonly DashboardProject[], info: Das
 <header><h1>Project Starter</h1><div class="bar">
 <button type="button" data-action="add">Add new</button>
 <button type="button" class="secondary" data-action="scan">Scan for projects</button>
-<button type="button" class="secondary icon" data-action="accounts" title="Accounts" aria-label="Accounts">${ICONS.accounts}</button>
+<button type="button" class="secondary icon" data-action="tools" title="Tools" aria-label="Tools">${ICONS.tools}</button>
 <button type="button" class="secondary icon" data-action="notifications" title="Notifications" aria-label="Notifications">${ICONS.notifications}</button>
+<button type="button" class="secondary icon" data-action="accounts" title="Accounts" aria-label="Accounts">${ICONS.accounts}</button>
 <button type="button" class="secondary icon" data-action="settings" title="Settings" aria-label="Settings">${ICONS.settings}</button>
 </div></header>
 ${scanBlock}<section aria-labelledby="projects-title">
@@ -183,7 +185,7 @@ ${scanBlock}<section aria-labelledby="projects-title">
 <p>I would really appreciate it if you left a review and a short comment to let me know you value the extension. Knowing that it is being used keeps me motivated to keep developing it. You can do this from the Extensions view of your editor. Thank you!</p>
 <div class="actions"><button type="button" data-action="review">Leave a review</button></div></section></div>
 </main>`;
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Project Starter</title><style>${CSS}</style></head><body>${body}<script nonce="${nonce}">${SCRIPT}</script></body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Project Starter</title><style>${CSS}</style></head><body data-view="${escapeAttr(prefs.view)}" data-filter="${escapeAttr(prefs.filter)}">${body}<script nonce="${nonce}">${SCRIPT}</script></body></html>`;
 }
 
 function renderProject(project: DashboardProject): string {

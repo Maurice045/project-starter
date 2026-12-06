@@ -1,3 +1,4 @@
+import { SharedTab } from "../shell/sharedTab.js";
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { detectKinds, findProjects } from "../services/projectScan.js";
@@ -38,12 +39,11 @@ export class DashboardPanel {
       DashboardPanel.current.panel.reveal(undefined, !focus);
       return;
     }
-    const panel = vscode.window.createWebviewPanel(
-      "projectCreator.dashboard",
-      "Project Starter",
-      { viewColumn: vscode.ViewColumn.Active, preserveFocus: !focus },
-      { enableScripts: true, retainContextWhenHidden: true },
-    );
+    if (!focus && SharedTab.isOpen()) {
+      // Another screen is shown in the tab: opening the sidebar must not replace it.
+      return;
+    }
+    const panel = SharedTab.open("Project Starter", focus);
     DashboardPanel.current = new DashboardPanel(panel, context, store);
   }
 
@@ -60,9 +60,10 @@ export class DashboardPanel {
   private async paint(): Promise<void> {
     const favourites = new Set(this.store.favourites());
     const archived = new Set(this.store.archived());
-    const projects: DashboardProject[] = await Promise.all(this.store.list().map(async (project) => {
+    const nonAppwrite = new Set(this.store.nonAppwrite());
+    const projects: DashboardProject[] = await Promise.all(this.store.sorted().map(async (project) => {
       const kinds = await detectKinds(project.path).catch(() => undefined);
-      return { name: project.name, path: project.path, favourite: favourites.has(project.path), archived: archived.has(project.path), window: windowStatus(project.path), exists: kinds !== undefined, git: kinds?.git === true, appwrite: kinds?.appwrite === true };
+      return { name: project.name, path: project.path, favourite: favourites.has(project.path), archived: archived.has(project.path), window: windowStatus(project.path), exists: kinds !== undefined, git: kinds?.git === true, appwrite: kinds?.appwrite === true && !nonAppwrite.has(project.path) };
     }));
     const packageJson = this.context.extension.packageJSON as { description?: string; version?: string };
     const nonce = randomBytes(16).toString("base64");
@@ -72,6 +73,7 @@ export class DashboardPanel {
       nonce,
       this.panel.webview.cspSource,
       this.scanView,
+      this.store.getDashboardPrefs(),
     );
   }
 
@@ -133,7 +135,10 @@ export class DashboardPanel {
     }
     const { type, path, add, exclude } = message as { type?: unknown; path?: unknown; add?: unknown; exclude?: unknown };
     const target = typeof path === "string" && this.store.list().some((project) => project.path === path) ? path : "";
-    if (type === "add") {
+    if (type === "prefs") {
+      const { view, filter } = message as { view?: unknown; filter?: unknown };
+      void this.store.setDashboardPrefs(view === "grid" ? "grid" : "list", ["git", "appwrite", "archived"].includes(String(filter)) ? String(filter) : "all");
+    } else if (type === "add") {
       void vscode.commands.executeCommand("projectCreator.open");
     } else if (type === "scan") {
       void this.scan();
@@ -150,12 +155,14 @@ export class DashboardPanel {
     } else if (type === "review") {
       // Opens the extension's page in the Extensions view, where the rating and the reviews can be written.
       void vscode.commands.executeCommand("extension.open", this.context.extension.id);
+    } else if (type === "tools") {
+      void vscode.commands.executeCommand("projectCreator.openTools");
+    } else if (type === "notifications") {
+      void vscode.commands.executeCommand("projectCreator.openNotifications");
     } else if (type === "accounts") {
       void vscode.commands.executeCommand("projectCreator.openAccounts");
     } else if (type === "settings") {
       void vscode.commands.executeCommand("workbench.action.openSettings", "@ext:code045.project-starter");
-    } else if (type === "notifications") {
-      void vscode.commands.executeCommand("workbench.action.openSettings", "projectCreator.alerts");
     } else if (type === "details" && target) {
       void vscode.commands.executeCommand("projectCreator.openProjectDetails", target);
     } else if (type === "open" && target) {

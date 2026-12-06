@@ -125,3 +125,11 @@ test("a field missing in Appwrite is removed from the config when the config sho
   const updated = applyConfigChoices(local, remote, diffs, { [diffs[0].id]: "config" });
   assert.equal("timeout" in (updated.functions as Array<Record<string, unknown>>)[0], false);
 });
+
+test("a Git-linked site is updated with its settings only", async () => {
+  const { updateArguments } = await import("../src/services/alignApply.ts");
+  const args = updateArguments("site", { name: "Web", framework: "other", providerRepositoryId: "123", providerBranch: "main", enabled: true, timeout: 30 }, []);
+  assert.deepEqual(args, ["--name", "Web", "--framework", "other", "--timeout", "30", "--enabled=true", "--provider-repository-id", "123", "--provider-branch", "main"]);
+  assert.ok(!args.includes("push"));
+  assert.deepEqual(updateArguments("function", { name: "Api", runtime: "node-22" }, ["providerRepositoryId"]), ["--name", "Api", "--runtime", "node-22", "--provider-repository-id", ""]);
+});

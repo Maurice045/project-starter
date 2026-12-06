@@ -2,7 +2,7 @@
   "name": "project-starter",
   "displayName": "Project Starter: for Appwrite & Github Projects",
   "description": "A project starter to quickly create, connect, or manage projects. Create or connect Appwrite projects, sites, and functions. Load Appwrite and GitHub setups from catalog templates and GitHub repositories, without the use of annoying terminal commands.",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "publisher": "code045",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -41,6 +41,18 @@
         "icon": "$(home)"
       },
       {
+        "command": "projectCreator.openTools",
+        "title": "Open tools",
+        "category": "Project Starter",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "projectCreator.openNotifications",
+        "title": "Open notifications overview",
+        "category": "Project Starter",
+        "icon": "$(bell)"
+      },
+      {
         "command": "projectCreator.openAccounts",
         "title": "Accounts",
         "category": "Project Starter",
@@ -53,10 +65,25 @@
         "icon": "$(bell)"
       },
       {
-        "command": "projectCreator.filterProjects",
-        "title": "Filter projects",
+        "command": "projectCreator.filterAll",
+        "title": "All projects",
+        "category": "Project Starter"
+      },
+      {
+        "command": "projectCreator.filterGit",
+        "title": "Git repositories",
+        "category": "Project Starter"
+      },
+      {
+        "command": "projectCreator.filterAppwrite",
+        "title": "Appwrite projects",
+        "category": "Project Starter"
+      },
+      {
+        "command": "projectCreator.sortProjects",
+        "title": "Sort projects",
         "category": "Project Starter",
-        "icon": "$(filter)"
+        "icon": "$(sort-precedence)"
       },
       {
         "command": "projectCreator.refreshProjects",
@@ -121,53 +148,27 @@
           "default": true,
           "description": "Open the Project Starter dashboard tab when the extension's sidebar is opened."
         },
-        "projectCreator.alerts.config.enabled": {
+        "projectCreator.autoAdd.enabled": {
           "type": "boolean",
           "default": false,
-          "description": "Periodically check whether appwrite.config.json of the listed projects is still aligned with the Appwrite project, and notify when it is not."
+          "description": "Automatically add projects (folders with a Git repository or an appwrite.config.json) that appear in the project root folder (setting \"Root Folder\"). A project you remove from the list is not added again."
         },
-        "projectCreator.alerts.config.mode": {
+        "projectCreator.rootFolder": {
           "type": "string",
-          "enum": [
-            "notify",
-            "auto"
-          ],
-          "enumDescriptions": [
-            "Notify me and let me review the differences and align manually.",
-            "Align automatically in the direction chosen below."
-          ],
-          "default": "notify",
-          "description": "What to do when appwrite.config.json no longer matches the Appwrite project."
-        },
-        "projectCreator.alerts.config.autoDirection": {
-          "type": "string",
-          "enum": [
-            "pushLocalToAppwrite",
-            "pullAppwriteToLocal"
-          ],
-          "enumDescriptions": [
-            "Always push the local config to Appwrite. Resources that exist only in Appwrite are never deleted automatically, and sites or functions with a Git link are skipped: you are notified about those instead.",
-            "Always pull the Appwrite configuration into the local appwrite.config.json."
-          ],
-          "default": "pullAppwriteToLocal",
-          "description": "Only used when the mode is Auto: which side wins."
+          "default": "",
+          "description": "Absolute path of the project root folder. The Tools view clones and creates projects here, and automatic adding watches it for new projects (subfolders up to three levels deep). A leading ~ is the home folder."
         },
         "projectCreator.alerts.config.intervalMinutes": {
           "type": "number",
           "default": 60,
           "minimum": 5,
-          "description": "Minutes between two config checks (at least 5). Each check pulls the remote configuration through the Appwrite CLI."
-        },
-        "projectCreator.alerts.git.enabled": {
-          "type": "boolean",
-          "default": false,
-          "description": "Periodically fetch the Git remote of the listed projects and notify when it has new commits."
+          "description": "Minutes between two config checks (at least 5), for the projects that have config notifications switched on in their project details. Each check pulls the remote configuration through the Appwrite CLI."
         },
         "projectCreator.alerts.git.intervalMinutes": {
           "type": "number",
           "default": 15,
           "minimum": 5,
-          "description": "Minutes between two Git checks (at least 5)."
+          "description": "Minutes between two Git checks (at least 5), for the projects that have Git notifications switched on in their project details."
         }
       }
     },
@@ -194,8 +195,20 @@
         "contents": "No projects yet.\n[New project](command:projectCreator.open)"
       }
     ],
+    "submenus": [
+      {
+        "id": "projectCreator.filterMenu",
+        "label": "Filter Projects",
+        "icon": "$(filter)"
+      }
+    ],
     "menus": {
       "view/title": [
+        {
+          "command": "projectCreator.openDashboard",
+          "when": "view == projectCreator.projects",
+          "group": "navigation@0"
+        },
         {
           "command": "projectCreator.open",
           "when": "view == projectCreator.projects && projectCreator.hasProjects",
@@ -212,14 +225,36 @@
           "group": "navigation@3"
         },
         {
-          "command": "projectCreator.filterProjects",
+          "submenu": "projectCreator.filterMenu",
           "when": "view == projectCreator.projects && projectCreator.hasProjects",
           "group": "navigation@4"
         },
         {
+          "command": "projectCreator.sortProjects",
+          "when": "view == projectCreator.projects && projectCreator.hasProjects",
+          "group": "navigation@5"
+        },
+        {
           "command": "projectCreator.refreshProjects",
           "when": "view == projectCreator.projects",
-          "group": "navigation@5"
+          "group": "navigation@6"
+        }
+      ],
+      "projectCreator.filterMenu": [
+        {
+          "command": "projectCreator.filterAll",
+          "group": "1_filter@1",
+          "toggled": "projectCreator.filter == all"
+        },
+        {
+          "command": "projectCreator.filterGit",
+          "group": "1_filter@2",
+          "toggled": "projectCreator.filter == git"
+        },
+        {
+          "command": "projectCreator.filterAppwrite",
+          "group": "1_filter@3",
+          "toggled": "projectCreator.filter == appwrite"
         }
       ],
       "view/item/context": [

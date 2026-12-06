@@ -26,7 +26,12 @@ export async function loadAlignState(projectPath: string): Promise<AlignState> {
 }
 
 export async function applyAlignState(projectPath: string, state: AlignState, actions: Record<string, AlignAction>): Promise<void> {
-  await executeAlign(projectPath, state.local, state.remote, state.diffs, actions);
+  // Differences without a choice are skipped for now: they stay as they are and are not pushed along.
+  const chosen = state.diffs.filter((diff) => actions[diff.id] !== undefined);
+  if (chosen.length === 0) {
+    throw new Error("Choose a correction for at least one difference.");
+  }
+  await executeAlign(projectPath, state.local, state.remote, chosen, actions, state.diffs.filter((diff) => !chosen.includes(diff)));
 }
 
 export function renderAlign(diffs: AlignDiff[], nonce: string, webview: vscode.Webview): string {
@@ -36,22 +41,22 @@ export function renderAlign(diffs: AlignDiff[], nonce: string, webview: vscode.W
   }).join("");
   const body = diffs.length === 0
     ? `${backButton()}<h2>No differences</h2><p>appwrite.config.json matches the Appwrite project.</p>`
-    : `${backButton()}${grouped}<p id="status"></p><button id="apply" type="button">Apply corrections</button><p>Updating Appwrite applies only the selected resources. Deleting a column or changing its type can change data. Sites and functions with a Git link are not pushed.</p>`;
+    : `${backButton()}${grouped}<p id="status"></p><button id="apply" type="button">Apply corrections</button><p>Differences set to "Skip for now" are left as they are and show up again next time. Updating Appwrite applies only the selected resources. Deleting a column or changing its type can change data. Sites and functions with a Git link only get their settings updated in Appwrite; their code is never pushed.</p>`;
   const apply = diffs.length === 0
     ? ""
-    : `document.getElementById("apply").addEventListener("click",()=>{const actions={};const missing=[];for(const group of document.querySelectorAll("[data-diff]")){const selected=group.querySelector("input:checked");if(!selected){missing.push(group.querySelector("h3")?.textContent??"difference");}else{actions[group.dataset.diff]=selected.value;}}const status=document.getElementById("status");if(missing.length){status.textContent="Choose what is correct for every difference.";return;}document.getElementById("apply").disabled=true;status.textContent="Working…";vscode.postMessage({type:"apply",actions});});window.addEventListener("message",(event)=>{if(event.data?.type==="failed"){document.getElementById("apply").disabled=false;document.getElementById("status").textContent=event.data.message;}});`;
+    : `document.getElementById("apply").addEventListener("click",()=>{const actions={};for(const group of document.querySelectorAll("[data-diff]")){const selected=group.querySelector("input:checked");if(selected&&selected.value!=="skip"){actions[group.dataset.diff]=selected.value;}}const status=document.getElementById("status");if(Object.keys(actions).length===0){status.textContent="Choose a correction for at least one difference, or go back.";return;}document.getElementById("apply").disabled=true;status.textContent="Working…";vscode.postMessage({type:"apply",actions});});window.addEventListener("message",(event)=>{if(event.data?.type==="failed"){document.getElementById("apply").disabled=false;document.getElementById("status").textContent=event.data.message;}});`;
   const script = `<script nonce="${nonce}">const vscode=acquireVsCodeApi();document.getElementById("back").addEventListener("click",()=>vscode.postMessage({type:"back"}));document.getElementById("openWindow").addEventListener("click",()=>vscode.postMessage({type:"openWindow"}));${apply}</script>`;
   return page(body, script, nonce, webview);
 }
 
 function renderDiff(diff: AlignDiff): string {
   const labels = alignChoiceLabels(diff);
-  const appwrite = diff.appwriteBlocked
-    ? `<p>Deze resource has a Git link. Deploy goes through Git, not a CLI push.</p>`
-    : `<label><input type="radio" name="${escapeAttr(diff.id)}" value="appwrite"> ${labels.appwrite}</label>`;
+  const appwrite = diff.appwriteBlocked && diff.presence !== "changed"
+    ? `<p>This resource has a Git link and does not exist in Appwrite yet. Create it in Appwrite and connect the repository there.</p>`
+    : `<label><input type="radio" name="${escapeAttr(diff.id)}" value="appwrite"> ${labels.appwrite}</label>${diff.appwriteBlocked ? `<p class="hint">Git-linked: only the settings are updated in Appwrite. The code is not pushed; it deploys through Git.</p>` : ""}`;
   const detail = diff.detail.split("\n").map((line) => escapeText(line)).join("<br>");
   const changes = diff.presence === "changed" ? `<p>${detail}</p>` : "";
-  return `<section data-diff="${escapeAttr(diff.id)}"><h3>${escapeText(diff.field ? `${diff.title} · ${diff.field}` : diff.title)}</h3><p>${escapeText(alignPresenceText(diff.presence))}</p>${changes}<label><input type="radio" name="${escapeAttr(diff.id)}" value="config"> ${labels.config}</label>${appwrite}</section>`;
+  return `<section data-diff="${escapeAttr(diff.id)}"><h3>${escapeText(diff.field ? `${diff.title} · ${diff.field}` : diff.title)}</h3><p>${escapeText(alignPresenceText(diff.presence))}</p>${changes}<label><input type="radio" name="${escapeAttr(diff.id)}" value="skip" checked> Skip for now</label><label><input type="radio" name="${escapeAttr(diff.id)}" value="config"> ${labels.config}</label>${appwrite}</section>`;
 }
 
 export function renderAlignMessage(message: string, nonce: string, webview: vscode.Webview): string {

@@ -2,21 +2,24 @@ import path from "node:path";
 import * as vscode from "vscode";
 import { applyAlignState, loadAlignState } from "../details/alignPanel.js";
 import type { AlignAction, AlignDiff } from "../services/alignDiff.js";
-import { checkGitBehind, diffSignature, intervalMs, pullFastForward } from "../services/changeCheck.js";
+import { checkGitBehind, diffSignature, projectIntervalMs, pullFastForward } from "../services/changeCheck.js";
 import { formatCommandError } from "../services/errors.js";
 import { detectKinds } from "../services/projectScan.js";
+import { getAlertPrefs } from "../services/projectFlags.js";
 import type { CreatedProjectStore } from "../sidebar/projectTree.js";
 
 type Kind = "config" | "git";
 
 const STATE_KEY = "projectCreator.alertsSeen";
 const FIRST_CHECK_DELAY_MS = 30_000;
+const TICK_MS = 60_000;
 const DEFAULT_MINUTES: Record<Kind, number> = { config: 60, git: 15 };
 
-/** Periodically checks the listed projects and raises notifications, as set in the extension settings. */
+/** Periodically checks the listed projects and raises notifications, as set per project in its details. */
 export class ChangeMonitor implements vscode.Disposable {
-  private readonly timers = new Map<Kind, ReturnType<typeof setInterval>>();
-  private readonly first = new Map<Kind, ReturnType<typeof setTimeout>>();
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private first: ReturnType<typeof setTimeout> | undefined;
+  private readonly lastRun = new Map<string, number>();
   private readonly running = new Set<Kind>();
   private readonly subscription: vscode.Disposable;
 
@@ -38,9 +41,13 @@ export class ChangeMonitor implements vscode.Disposable {
     this.subscription.dispose();
   }
 
-  /** Runs the enabled checks now, or both when `all` is set, and reports when nothing needs attention. */
-  async runNow(all: boolean): Promise<void> {
-    const kinds = (["config", "git"] as const).filter((kind) => all || this.enabled(kind));
+  /** Runs both checks now for the projects that have notifications switched on, and reports when nothing needs attention. */
+  async runNow(): Promise<void> {
+    const kinds = ["config", "git"] as const;
+    if (!this.store.list().some((project) => this.wants("config", project.path) || this.wants("git", project.path))) {
+      void vscode.window.showInformationMessage("No project has notifications switched on. Turn them on in the details of a project.");
+      return;
+    }
     let notified = 0;
     await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Checking projects for changes" }, async () => {
       for (const kind of kinds) {
@@ -52,31 +59,41 @@ export class ChangeMonitor implements vscode.Disposable {
     }
   }
 
-  private enabled(kind: Kind): boolean {
-    return vscode.workspace.getConfiguration(`projectCreator.alerts.${kind}`).get<boolean>("enabled", false);
+  /** Whether the project has this kind of notification switched on. */
+  private wants(kind: Kind, projectPath: string): boolean {
+    const prefs = getAlertPrefs(projectPath);
+    return kind === "config" ? prefs.config !== "off" : prefs.git;
   }
 
+  /** One tick a minute; every project is checked when its own (or the default) interval has passed. */
   private schedule(): void {
     this.clear();
+    this.first = setTimeout(() => void this.tick(), FIRST_CHECK_DELAY_MS);
+    this.timer = setInterval(() => void this.tick(), TICK_MS);
+  }
+
+  private async tick(): Promise<void> {
     for (const kind of ["config", "git"] as const) {
-      if (!this.enabled(kind)) {
-        continue;
-      }
-      const minutes = vscode.workspace.getConfiguration(`projectCreator.alerts.${kind}`).get<number>("intervalMinutes", DEFAULT_MINUTES[kind]);
-      this.first.set(kind, setTimeout(() => void this.check(kind, false), FIRST_CHECK_DELAY_MS));
-      this.timers.set(kind, setInterval(() => void this.check(kind, false), intervalMs(minutes, DEFAULT_MINUTES[kind])));
+      await this.check(kind, false);
     }
+  }
+
+  /** The minutes between two checks of a project: its own interval, else the extension setting. */
+  private dueAfterMs(kind: Kind, projectPath: string): number {
+    const prefs = getAlertPrefs(projectPath);
+    const setting = vscode.workspace.getConfiguration(`projectCreator.alerts.${kind}`).get<number>("intervalMinutes", DEFAULT_MINUTES[kind]);
+    return projectIntervalMs(kind === "config" ? prefs.configMinutes : prefs.gitMinutes, setting, DEFAULT_MINUTES[kind]);
   }
 
   private clear(): void {
-    for (const timer of this.timers.values()) {
-      clearInterval(timer);
+    if (this.timer) {
+      clearInterval(this.timer);
     }
-    for (const timer of this.first.values()) {
-      clearTimeout(timer);
+    if (this.first) {
+      clearTimeout(this.first);
     }
-    this.timers.clear();
-    this.first.clear();
+    this.timer = undefined;
+    this.first = undefined;
   }
 
   private seen(): Record<string, string> {
@@ -103,9 +120,20 @@ export class ChangeMonitor implements vscode.Disposable {
     try {
       const checkedRoots = new Set<string>();
       for (const project of this.store.list()) {
+        if (!this.wants(kind, project.path)) {
+          continue;
+        }
+        const runKey = `${kind}:${project.path}`;
+        if (!force && Date.now() - (this.lastRun.get(runKey) ?? 0) < this.dueAfterMs(kind, project.path) - TICK_MS / 2) {
+          continue;
+        }
+        this.lastRun.set(runKey, Date.now());
         const exists = await detectKinds(project.path).catch(() => undefined);
         if (!exists) {
           continue;
+        }
+        if (this.store.nonAppwrite().includes(project.path)) {
+          exists.appwrite = false;
         }
         try {
           notified += kind === "config"
@@ -128,7 +156,7 @@ export class ChangeMonitor implements vscode.Disposable {
     const state = await loadAlignState(project.path);
     let diffs = state.diffs;
     const key = `config:${project.path}`;
-    if (diffs.length > 0 && this.configMode() === "auto") {
+    if (diffs.length > 0 && getAlertPrefs(project.path).config !== "notify") {
       diffs = await this.autoAlign(project, state, diffs);
     }
     const signature = diffSignature(diffs);
@@ -151,17 +179,13 @@ export class ChangeMonitor implements vscode.Disposable {
     return 1;
   }
 
-  private configMode(): "notify" | "auto" {
-    return vscode.workspace.getConfiguration("projectCreator.alerts.config").get<string>("mode", "notify") === "auto" ? "auto" : "notify";
-  }
-
   /** Aligns automatically in the configured direction. Returns the differences that still need a manual review. */
   private async autoAlign(
     project: { name: string; path: string },
     state: Awaited<ReturnType<typeof loadAlignState>>,
     diffs: AlignDiff[],
   ): Promise<AlignDiff[]> {
-    const pull = vscode.workspace.getConfiguration("projectCreator.alerts.config").get<string>("autoDirection", "pullAppwriteToLocal") !== "pushLocalToAppwrite";
+    const pull = getAlertPrefs(project.path).config === "pull";
     // Pushing never deletes Appwrite resources on its own, and Git-linked sites and functions deploy through Git.
     const eligible = pull ? diffs : diffs.filter((diff) => diff.presence !== "remote-only" && !diff.appwriteBlocked);
     const remaining = diffs.filter((diff) => !eligible.includes(diff));

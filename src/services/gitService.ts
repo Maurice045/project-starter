@@ -6,7 +6,7 @@ import { assertGithubOwner, assertRepoName, assertSafeRemoteUrl } from "./valida
 
 const REPO_LIST_LIMIT = 100;
 
-export async function loadGithubSnapshot(signal?: AbortSignal): Promise<GithubSnapshot> {
+export async function loadGithubSnapshot(signal?: AbortSignal, limit = REPO_LIST_LIMIT): Promise<GithubSnapshot> {
   const empty: GithubSnapshot = {
     installed: false,
     loggedIn: false,
@@ -24,7 +24,7 @@ export async function loadGithubSnapshot(signal?: AbortSignal): Promise<GithubSn
     const logins = await listLogins(signal);
     await runCommand("gh", ["auth", "status", "--active"], { signal }).catch(() => runCommand("gh", ["auth", "status"], { signal }));
     const accounts = await listAccounts(signal);
-    const repos = await listRepositories(accounts.map((account) => account.login), signal);
+    const repos = await listRepositories(accounts.map((account) => account.login), signal, limit);
     return { installed: true, loggedIn: true, message: "", logins, accounts, repos };
   } catch (error) {
     if (error instanceof CliNotFoundError) {
@@ -168,10 +168,10 @@ async function listAccounts(signal?: AbortSignal): Promise<GithubAccount[]> {
  * The repositories of the signed-in user and of every organization the user belongs to.
  * `gh repo list` without an owner only returns the user's own repositories.
  */
-async function listRepositories(owners: string[], signal?: AbortSignal): Promise<GithubRepository[]> {
+async function listRepositories(owners: string[], signal?: AbortSignal, limit = REPO_LIST_LIMIT): Promise<GithubRepository[]> {
   const lists = await Promise.all((owners.length > 0 ? owners : [""]).map(async (owner) => {
     try {
-      const args = ["repo", "list", ...(owner ? [owner] : []), "--limit", String(REPO_LIST_LIMIT), "--json", "nameWithOwner,sshUrl,url"];
+      const args = ["repo", "list", ...(owner ? [owner] : []), "--limit", String(limit), "--json", "nameWithOwner,sshUrl,url"];
       return parseRepositories((await runCommand("gh", args, { signal })).stdout);
     } catch {
       // An organization can refuse the token (for example without SAML single sign-on); the other owners still count.

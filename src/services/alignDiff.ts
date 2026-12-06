@@ -38,7 +38,7 @@ export function alignChoiceLabels(diff: AlignDiff): { config: string; appwrite: 
   if (diff.presence === "local-only") {
     return { config: "Update config", appwrite: "Add to Appwrite" };
   }
-  return { config: "Update config", appwrite: "Update in Appwrite" };
+  return { config: "Update config", appwrite: diff.appwriteBlocked ? "Update settings in Appwrite" : "Update in Appwrite" };
 }
 
 export function alignPresenceText(presence: AlignPresence): string {

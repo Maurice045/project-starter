@@ -33,7 +33,7 @@ export function appwriteResourceUrl(endpoint: string, projectId: string, group: 
   if (!base || !APPWRITE_PROJECT_ID.test(id.trim())) {
     return "";
   }
-  return `${base}/${group}/${group === "sites" ? "site" : "function"}-${id.trim()}`;
+  return `${base}/${group}/${id.trim()}`;
 }
 
 function consoleOrigin(endpoint: string): string {

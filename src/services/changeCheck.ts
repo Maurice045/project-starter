@@ -9,6 +9,11 @@ export function intervalMs(minutes: unknown, fallbackMinutes: number): number {
   return Math.max(MIN_INTERVAL_MINUTES, Math.round(value)) * 60_000;
 }
 
+/** The interval of one project: its own when set, else the one of the extension settings. */
+export function projectIntervalMs(ownMinutes: number, settingMinutes: unknown, fallbackMinutes: number): number {
+  return intervalMs(ownMinutes > 0 ? ownMinutes : settingMinutes, fallbackMinutes);
+}
+
 /** Identifies a set of differences, so the same set is announced only once. Empty when there are none. */
 export function diffSignature(diffs: readonly AlignDiff[]): string {
   return diffs.map((diff) => `${diff.id}:${diff.presence}`).sort().join("|");

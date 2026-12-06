@@ -5,23 +5,33 @@ import type { WizardPreset } from "./protocol.js";
 import { deleteResource, type DeleteScope } from "./services/resourceDelete.js";
 import { formatCommandError } from "./services/errors.js";
 import { DetailsPanel } from "./details/detailsPanel.js";
-import { CreatedProjectStore, CreatedProjectsTree, FILTER_LABELS, GroupNode, type ProjectFilter, PROJECTS_VIEW_ID, ProjectNode, ResourceNode } from "./sidebar/projectTree.js";
+import { CreatedProjectStore, CreatedProjectsTree, FILTER_LABELS, GroupNode, type ProjectFilter, type ProjectSort, PROJECTS_VIEW_ID, ProjectNode, ResourceNode, SORT_LABELS } from "./sidebar/projectTree.js";
 import { DashboardPanel } from "./dashboard/dashboardPanel.js";
 import { AccountsPanel } from "./webview/accountsPanel.js";
+import { AutoAdd } from "./monitor/autoAdd.js";
 import { ChangeMonitor } from "./monitor/changeMonitor.js";
+import { NotificationsPanel } from "./monitor/notificationsPanel.js";
+import { ToolsPanel } from "./tools/toolsPanel.js";
+import { recheckProject } from "./services/recheck.js";
+import { SharedTab } from "./shell/sharedTab.js";
+import { setAlertPrefsAccess, setNonAppwriteSource } from "./services/projectFlags.js";
 import { setWindowRegistry, windowStatus, WindowRegistry } from "./services/windowRegistry.js";
 import { ProjectWizardPanel } from "./webview/panel.js";
 
 export function activate(context: vscode.ExtensionContext): void {
+  SharedTab.init(context);
   const output = vscode.window.createOutputChannel("Project Creator");
   const store = new CreatedProjectStore(context);
   const projectsTree = new CreatedProjectsTree(store);
   context.subscriptions.push(output, projectsTree);
+  setNonAppwriteSource((projectPath) => store.nonAppwrite().includes(projectPath));
+  setAlertPrefsAccess((projectPath) => store.alertPrefs(projectPath), (projectPath, prefs) => store.setAlertPrefs(projectPath, prefs));
   const windows = new WindowRegistry(context);
   setWindowRegistry(windows);
   context.subscriptions.push(windows, windows.onDidChange(() => projectsTree.refresh()));
   const here = store.list().find((project) => windowStatus(project.path) === "this");
   if (here) {
+    void store.markOpened(here.path);
     void vscode.window.showInformationMessage(`This project: ${here.name}`);
   }
   const view = vscode.window.createTreeView(PROJECTS_VIEW_ID, { treeDataProvider: projectsTree });
@@ -37,13 +47,21 @@ export function activate(context: vscode.ExtensionContext): void {
   if (view.visible && openDashboardWithSidebar()) {
     DashboardPanel.show(context, store, false);
   }
+  const applyFilter = async (filter: ProjectFilter): Promise<void> => {
+    await store.setFilter(filter);
+    await vscode.commands.executeCommand("setContext", "projectCreator.filter", filter);
+    projectsTree.refresh();
+  };
+  void vscode.commands.executeCommand("setContext", "projectCreator.filter", store.getFilter());
   projectsTree.onSummary = ({ shown, total, filter }) => {
     view.description = filter === "all" ? `${total} project(s)` : `${FILTER_LABELS[filter]}: ${shown} of ${total}`;
+    void vscode.commands.executeCommand("setContext", "projectCreator.filter", filter);
     void vscode.commands.executeCommand("setContext", "projectCreator.filterActive", filter !== "all");
   };
 
   const monitor = new ChangeMonitor(context, store, output);
   context.subscriptions.push(monitor);
+  context.subscriptions.push(new AutoAdd(store, output, () => projectsTree.refresh()));
 
   const rememberProject = async (project: {
     name: string;
@@ -80,24 +98,46 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("projectCreator.open", () => openWizard()),
     vscode.commands.registerCommand("projectCreator.addSite", (item: unknown) => openAdd(item, "site")),
     vscode.commands.registerCommand("projectCreator.addFunction", (item: unknown) => openAdd(item, "function")),
-    vscode.commands.registerCommand("projectCreator.filterProjects", async () => {
-      const current = store.getFilter();
+    vscode.commands.registerCommand("projectCreator.filterAll", () => applyFilter("all")),
+    vscode.commands.registerCommand("projectCreator.filterGit", () => applyFilter("git")),
+    vscode.commands.registerCommand("projectCreator.filterAppwrite", () => applyFilter("appwrite")),
+    vscode.commands.registerCommand("projectCreator.sortProjects", async () => {
+      const current = store.getSort();
       const picked = await vscode.window.showQuickPick(
-        (Object.keys(FILTER_LABELS) as ProjectFilter[]).map((filter) => ({
-          label: FILTER_LABELS[filter],
-          description: filter === current ? "current" : "",
-          filter,
+        (Object.keys(SORT_LABELS) as ProjectSort[]).map((sort) => ({
+          label: SORT_LABELS[sort],
+          description: sort === current ? "current" : "",
+          sort,
         })),
-        { title: "Show in the Projects list", placeHolder: "Filter on Git repositories or Appwrite projects" },
+        { title: "Sort the Projects list", placeHolder: "Alphabetical or most recently opened first" },
       );
       if (picked) {
-        await store.setFilter(picked.filter);
+        await store.setSort(picked.sort);
+        projectsTree.refresh();
+      }
+    }),
+    vscode.commands.registerCommand("projectCreator.toggleNonAppwrite", async (item: unknown) => {
+      const projectPath = readProjectPath(item);
+      if (projectPath) {
+        await store.setNonAppwrite(projectPath, !store.nonAppwrite().includes(projectPath));
         projectsTree.refresh();
       }
     }),
     vscode.commands.registerCommand("projectCreator.openDashboard", () => DashboardPanel.show(context, store)),
+    vscode.commands.registerCommand("projectCreator.recheckProject", async (projectPath: string) => {
+      const result = await recheckProject(projectPath);
+      const saved = store.list().find((project) => project.path === projectPath);
+      if (saved && (result.filled.length > 0 || result.cleared.length > 0)) {
+        const gone = result.cleared.includes("Appwrite project");
+        await store.add({ ...saved, projectId: gone ? "" : saved.projectId, endpoint: gone ? "" : result.endpoint || saved.endpoint, organizationId: gone ? "" : result.organizationId || saved.organizationId });
+        projectsTree.refresh();
+      }
+      return result.message;
+    }),
+    vscode.commands.registerCommand("projectCreator.openTools", () => ToolsPanel.show(store, () => projectsTree.refresh())),
+    vscode.commands.registerCommand("projectCreator.openNotifications", () => NotificationsPanel.show(store)),
     vscode.commands.registerCommand("projectCreator.openAccounts", () => AccountsPanel.show(context, output)),
-    vscode.commands.registerCommand("projectCreator.checkForChanges", () => monitor.runNow(true)),
+    vscode.commands.registerCommand("projectCreator.checkForChanges", () => monitor.runNow()),
     vscode.commands.registerCommand("projectCreator.refreshProjects", () => {
       projectsTree.refresh();
     }),
@@ -106,6 +146,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!projectPath) {
         return;
       }
+      void store.markOpened(projectPath);
       if (windowStatus(projectPath) === "other") {
         void vscode.window.showInformationMessage("Project opened in another window");
       }
@@ -176,6 +217,10 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       await store.remove(projectPath);
+      if (AutoAdd.enabled()) {
+        // Keeps automatic adding from putting a project back that was removed on purpose.
+        await store.setExcluded(projectPath, true);
+      }
       projectsTree.refresh();
     }),
   );

@@ -106,7 +106,7 @@ Opening the extension (its icon in the activity bar) also opens the **Project St
 - **Add new** starts the new project wizard, and **Scan for projects** lets you pick a folder and add the Git and Appwrite projects inside it to the list.
 - **Favourites and archive:** every project has a star and an archive button. Favourites are listed first. Archived projects leave the overview and only show under **Archived** in the filter dropdown, where the same button restores them.
 - **Scan for projects** shows the result as a list of checkboxes: tick the projects to add. **Exclude from future scans** hides a folder from later scans; **Show excluded results** brings those back, and unticking the exclusion makes a folder available again.
-- The icon buttons open the **Accounts** view, the settings of the [change alerts](#change-alerts) (**Notifications**) and all settings of the extension (**Settings**).
+- The icon buttons open the **Accounts** view, and all settings of the extension (**Settings**).
 - **Projects:** every project in your list as a **list** or a **grid** (the choice is remembered), with a **Git** and **Appwrite** label, and filter buttons for all, Git, or Appwrite projects. Click the name or **Project details** to open the project details, and **Run project** to open the folder in a new window. The star (favourite) and archive buttons sit in the top right corner of every project. A project whose folder was moved or deleted is marked **Folder missing**.
 - **About this extension:** the description, the version, and links to [code045.nl](https://code045.nl), [github.com/WeAreCode045](https://github.com/WeAreCode045), and support@code045.nl.
 
@@ -178,18 +178,19 @@ The Appwrite project behind your folder.
 
 ## Change alerts
 
-The extension can keep an eye on the projects in your list and notify you. It is **off by default**; turn each check on in the settings (**Settings**, search for **Project Starter**):
+The extension can keep an eye on the projects in your list and notify you. Notifications are **off by default** and are set **per project**: open the project details and use the **Notifications** card. The card only offers what is linked to the project: the config option needs a linked Appwrite project, the Git option a Git remote.
+
+- **Appwrite config differs from Appwrite:** *Do nothing*, *Notify me*, or align automatically (*push local to Appwrite* or *pull Appwrite to local*). Pushing never deletes resources that exist only in Appwrite and skips Git-linked sites and functions; those are reported by notification instead.
+- **Git:** notify when the repository has new commits.
+
+The interval is the same for all projects and set in the extension settings:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `projectCreator.alerts.config.enabled` | off | Checks whether `appwrite.config.json` is still aligned with the Appwrite project |
-| `projectCreator.alerts.config.mode` | notify | **notify**: you get a notification and review the differences yourself to align. **auto**: the config is aligned automatically |
-| `projectCreator.alerts.config.autoDirection` | pullAppwriteToLocal | Only for mode auto: **pushLocalToAppwrite** or **pullAppwriteToLocal**. Pushing never deletes resources that exist only in Appwrite and skips Git-linked sites and functions; those are reported by notification instead |
 | `projectCreator.alerts.config.intervalMinutes` | 60 | Minutes between two config checks (at least 5) |
-| `projectCreator.alerts.git.enabled` | off | Fetches the Git remote and checks for new commits |
 | `projectCreator.alerts.git.intervalMinutes` | 15 | Minutes between two Git checks (at least 5) |
 
-You can enable either one or both, each with its own interval. A change of the settings takes effect right away. The first check runs about 30 seconds after the editor starts.
+A change takes effect right away. The first check runs about 30 seconds after the editor starts.
 
 - **Config check:** for every project with an `appwrite.config.json` and a linked Appwrite project, the remote configuration is pulled through the Appwrite CLI into a temporary file and compared with the local one (the same comparison as **Align Appwrite config**). When there are differences you get a notification with **Review differences**, which opens the align page. The same set of differences is announced once, not on every check; when a new difference appears or everything is aligned and drifts again, you are notified again. The check uses the account the Appwrite CLI is signed in with, so it needs a session on the right endpoint.
 - **Git check:** for every project inside a Git repository with an upstream branch, `git fetch` runs and the commits you do not have yet are counted. You get a notification with the number of commits and the latest message, and **Pull (fast-forward)**, which only pulls when no merge is needed. Each repository is announced once per new upstream commit, and projects that share a repository are checked once. Folders without a repository or an upstream branch, and failed fetches (for example offline), are skipped silently.

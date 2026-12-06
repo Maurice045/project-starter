@@ -9,6 +9,7 @@ import {
   isCreatedProject,
 } from "./projectStore.js";
 import type { ResourceSummary } from "./projectConfig.js";
+import { parseAlertPrefs, type AlertPrefs } from "../services/projectFlags.js";
 import { detectKinds } from "../services/projectScan.js";
 import { WINDOW_LABELS, windowStatus } from "../services/windowRegistry.js";
 
@@ -24,6 +25,18 @@ const FILTER_STATE_KEY = "projectCreator.projectFilter";
 const FAVOURITES_KEY = "projectCreator.favouriteProjects";
 const ARCHIVED_KEY = "projectCreator.archivedProjects";
 const EXCLUDED_KEY = "projectCreator.excludedFromScans";
+const NON_APPWRITE_KEY = "projectCreator.nonAppwriteProjects";
+const ALERTS_KEY = "projectCreator.projectAlerts";
+const SORT_KEY = "projectCreator.projectSort";
+const DASHBOARD_PREFS_KEY = "projectCreator.dashboardPrefs";
+const OPENED_KEY = "projectCreator.lastOpened";
+
+export type ProjectSort = "name" | "recent";
+
+export const SORT_LABELS: Record<ProjectSort, string> = {
+  name: "A–Z",
+  recent: "Last opened",
+};
 
 export interface ProjectKinds {
   git: boolean;
@@ -72,6 +85,66 @@ export class CreatedProjectStore {
   /** Folders the user asked to leave out of later scans. */
   excluded(): string[] {
     return this.paths(EXCLUDED_KEY);
+  }
+
+  /** Projects the user marked as not being an Appwrite project: the Appwrite tab is hidden for them. */
+  nonAppwrite(): string[] {
+    return this.paths(NON_APPWRITE_KEY);
+  }
+
+  setNonAppwrite(projectPath: string, on: boolean): Promise<void> {
+    return this.setMember(NON_APPWRITE_KEY, projectPath, on);
+  }
+
+  /** The notification settings of one project (off by default). */
+  alertPrefs(projectPath: string): AlertPrefs {
+    const all = this.context.globalState.get<Record<string, unknown>>(ALERTS_KEY) ?? {};
+    return parseAlertPrefs(all[projectPath]);
+  }
+
+  async setAlertPrefs(projectPath: string, prefs: AlertPrefs): Promise<void> {
+    const all = { ...(this.context.globalState.get<Record<string, unknown>>(ALERTS_KEY) ?? {}) };
+    if (prefs.config === "off" && !prefs.git && prefs.configMinutes === 0 && prefs.gitMinutes === 0) {
+      delete all[projectPath];
+    } else {
+      all[projectPath] = prefs;
+    }
+    await this.context.globalState.update(ALERTS_KEY, all);
+  }
+
+  getDashboardPrefs(): { view: string; filter: string } {
+    const value = this.context.globalState.get<{ view?: string; filter?: string }>(DASHBOARD_PREFS_KEY);
+    return { view: value?.view === "grid" ? "grid" : "list", filter: value?.filter ?? "all" };
+  }
+
+  async setDashboardPrefs(view: string, filter: string): Promise<void> {
+    await this.context.globalState.update(DASHBOARD_PREFS_KEY, { view, filter });
+  }
+
+  getSort(): ProjectSort {
+    return this.context.globalState.get<string>(SORT_KEY) === "recent" ? "recent" : "name";
+  }
+
+  async setSort(sort: ProjectSort): Promise<void> {
+    await this.context.globalState.update(SORT_KEY, sort);
+  }
+
+  private opened(): Record<string, number> {
+    return this.context.globalState.get<Record<string, number>>(OPENED_KEY) ?? {};
+  }
+
+  async markOpened(projectPath: string): Promise<void> {
+    await this.context.globalState.update(OPENED_KEY, { ...this.opened(), [projectPath]: Date.now() });
+  }
+
+  /** The listed projects in the chosen order. Projects never opened sort last when ordering by last opened. */
+  sorted(): CreatedProject[] {
+    const projects = [...this.list()];
+    if (this.getSort() === "name") {
+      return projects.sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" }));
+    }
+    const opened = this.opened();
+    return projects.sort((left, right) => (opened[right.path] ?? 0) - (opened[left.path] ?? 0) || left.name.localeCompare(right.name, undefined, { sensitivity: "base" }));
   }
 
   setFavourite(projectPath: string, on: boolean): Promise<void> {
@@ -180,13 +253,14 @@ export class CreatedProjectsTree implements vscode.TreeDataProvider<SidebarNode>
   }
 
   async getChildren(): Promise<SidebarNode[]> {
-    const projects = this.store.list();
+    const projects = this.store.sorted();
     void vscode.commands.executeCommand("setContext", "projectCreator.hasProjects", projects.length > 0);
     const filter = this.store.getFilter();
+    const nonAppwrite = new Set(this.store.nonAppwrite());
     const nodes = await Promise.all(projects.map(async (project) => {
       const exists = await pathExists(project.path);
       const kinds = exists ? await detectKinds(project.path) : { git: false, appwrite: false };
-      return new ProjectNode(project, exists, kinds);
+      return new ProjectNode(project, exists, nonAppwrite.has(project.path) ? { ...kinds, appwrite: false } : kinds);
     }));
     const shown = nodes.filter((node) => matchesFilter(node.kinds, filter));
     this.onSummary({ shown: shown.length, total: nodes.length, filter });

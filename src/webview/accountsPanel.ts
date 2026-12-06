@@ -1,3 +1,4 @@
+import { SharedTab } from "../shell/sharedTab.js";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as vscode from "vscode";
@@ -37,16 +38,7 @@ export class AccountsPanel implements AccountsHost {
       AccountsPanel.current.panel.reveal(vscode.ViewColumn.Active);
       return;
     }
-    const panel = vscode.window.createWebviewPanel(
-      "projectCreator.accounts",
-      "Project Starter: Accounts",
-      vscode.ViewColumn.Active,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "dist", "webview")],
-      },
-    );
+    const panel = SharedTab.open("Project Starter: Accounts");
     AccountsPanel.current = new AccountsPanel(panel, context, output);
   }
 
@@ -92,6 +84,10 @@ export class AccountsPanel implements AccountsHost {
   }
 
   private async onMessage(message: unknown): Promise<void> {
+    if (message && typeof message === "object" && (message as { type?: unknown }).type === "backToDashboard") {
+      void vscode.commands.executeCommand("projectCreator.openDashboard");
+      return;
+    }
     try {
       await handleAccountsMessage(this, message);
     } catch (error) {

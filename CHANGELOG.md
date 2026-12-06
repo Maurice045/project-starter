@@ -2,6 +2,30 @@
 
 All notable changes to **Project Starter: for Appwrite & Github Projects**.
 
+## 3.3.0 — 2026-12-06
+
+### Added
+
+- **Tools view** (tools icon on the dashboard): **Bulk import from GitHub**, **Bulk import from Appwrite**, **Appwrite multi create** and **Git multi create**. Each shows a list with checkboxes first; after a successful run you return to the dashboard.
+- **Project root folder and auto add.** Settings `projectCreator.rootFolder` and `projectCreator.autoAdd.enabled`: projects that appear in the root folder are added to the list automatically (a project you remove is not added again).
+- **Notifications per project**, replacing the general alert settings. A **Notifications** subtab in the Appwrite tab (notify, or align automatically by pushing or pulling) and in the GitHub tab (new commits), each with an on/off toggle and an optional own interval. The **notifications overview** (bell on the dashboard) lists all active notifications and can switch them off. The config alert still never deletes Appwrite resources and skips Git-linked sites and functions.
+- **Database and Storage subtabs** in the Appwrite tab: compare local and remote databases, tables, columns and buckets in two columns, with select all, **Only local** / **Not in local** filters, push or pull of the chosen items, and a banner with the errors of a run.
+- **Sites and functions lists compare local with Appwrite.** Items that only exist in Appwrite are dimmed with **does not exist locally** and a pull button; local items that are not in Appwrite show **does not exist in Appwrite** and a push button.
+- **Site details**: domains (open, remove, add a custom domain) and a **noindex** checkbox that writes `robots.txt` and a noindex meta tag (deploy to take effect). Push and pull icons in the build settings.
+- **Align**: **Skip for now** per difference, and differences of Git-linked sites and functions can be pushed to Appwrite as settings-only updates.
+- **Project page**: a **Not an Appwrite project** checkbox, a re-check icon that fills in missing endpoint, organisation and name and clears a Git remote or Appwrite project that no longer exists, and a remove-project icon with options for the list, the folder, the Appwrite project and the Git repository.
+- **Sidebar**: sort on A–Z or last opened, and a dashboard icon in the title bar.
+- Everything opens in one editor tab with back buttons; the list or grid choice and the filter are remembered, and you are notified when a running action continues in the background.
+
+### Changed
+
+- Settings `projectCreator.alerts.config.enabled`, `.mode`, `.autoDirection` and `projectCreator.alerts.git.enabled` are removed (set them per project instead). The two interval settings remain as defaults.
+- Console links of sites and functions no longer contain the `site-` / `function-` prefix.
+
+### Fixed
+
+- Table, bucket, site and function push and pull no longer stop on interactive prompts (`--all`).
+
 ## 3.2.0 — 2026-12-06
 
 ### Added

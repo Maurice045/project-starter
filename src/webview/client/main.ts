@@ -32,6 +32,8 @@ if (!app) {
   throw new Error("Wizard root is missing.");
 }
 
+document.getElementById("back-dashboard")?.addEventListener("click", () => vscode.postMessage({ type: "backToDashboard" }));
+
 const accountsMode = document.body.dataset.mode === "accounts";
 const session = createSession(readSavedForm());
 const root = app;

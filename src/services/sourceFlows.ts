@@ -65,7 +65,7 @@ export async function pullExistingProject(options: {
   const notes: string[] = [];
   for (const kind of ["site", "function"] as const) {
     try {
-      await runCommand("appwrite", ["pull", kind, "-f"], { cwd: projectPath, signal });
+      await runCommand("appwrite", ["pull", kind, "--all", "-f"], { cwd: projectPath, signal });
     } catch (error) {
       if (isAuthFailure(error)) {
         throw error;

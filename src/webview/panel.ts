@@ -1,3 +1,4 @@
+import { SharedTab } from "../shell/sharedTab.js";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as vscode from "vscode";
@@ -26,6 +27,7 @@ export class ProjectWizardPanel implements WizardHost {
     private preset: WizardPreset | undefined,
   ) {
     this.accounts = new AccountStore(context);
+    SharedTab.onBusy(this.panel, () => (this.creating ? "The project is still being created. It continues in the background." : undefined));
     this.panel.webview.html = this.renderHtml();
     // Signing in or switching happens in the Accounts view, so look again when the wizard is shown.
     this.panel.onDidChangeViewState((event) => {
@@ -64,16 +66,7 @@ export class ProjectWizardPanel implements WizardHost {
       }
       return;
     }
-    const panel = vscode.window.createWebviewPanel(
-      "projectCreator.wizard",
-      "Project Starter: for Appwrite & Github Projects",
-      vscode.ViewColumn.One,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "dist", "webview")],
-      },
-    );
+    const panel = SharedTab.open("Project Starter: for Appwrite & Github Projects");
     ProjectWizardPanel.current = new ProjectWizardPanel(panel, context, output, onCreated, preset);
   }
 
@@ -197,6 +190,14 @@ export class ProjectWizardPanel implements WizardHost {
   }
 
   private async onMessage(message: unknown): Promise<void> {
+    if (message && typeof message === "object" && (message as { type?: unknown }).type === "backToDashboard") {
+      if (this.creating) {
+        void vscode.window.showInformationMessage("Wait until the project has been created before leaving this screen.");
+      } else {
+        void vscode.commands.executeCommand("projectCreator.openDashboard");
+      }
+      return;
+    }
     try {
       await handleWizardMessage(this, message);
     } catch (error) {
@@ -233,7 +234,10 @@ export class ProjectWizardPanel implements WizardHost {
   }
 
   private dispose(): void {
-    this.cancelCreate();
+    // When another screen only takes over the tab, a running creation keeps going; closing the tab cancels it.
+    if (!SharedTab.isOpen()) {
+      this.cancelCreate();
+    }
     ProjectWizardPanel.current = undefined;
   }
 }

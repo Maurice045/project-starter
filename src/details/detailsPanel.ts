@@ -1,3 +1,4 @@
+import { SharedTab } from "../shell/sharedTab.js";
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { createAppwriteProject, loadAppwriteSnapshot } from "../services/appwriteService.js";
@@ -11,7 +12,17 @@ import { readGitRemote } from "../sidebar/projectTree.js";
 import { appwriteConsoleUrl, appwriteResourceUrl, githubWebUrl } from "./externalLinks.js";
 import { readProjectSettings, updateGitSettings, updateProjectName, updateResourceSettings } from "../sidebar/projectConfig.js";
 import { applyAlignState, loadAlignState, readAlignActions, renderAlign, renderAlignMessage, type AlignState } from "./alignPanel.js";
-import { renderDetails } from "./detailsView.js";
+import { getAlertPrefs, isNonAppwrite, minutes, saveAlertPrefs, type ConfigAlert } from "../services/projectFlags.js";
+import { renderDetails, renderDomains, renderResourceList } from "./detailsView.js";
+import { removeParts } from "../services/projectRemove.js";
+import { windowStatus } from "../services/windowRegistry.js";
+import { listRemoteResources, pullResource, pushResource } from "../services/resourceSync.js";
+import { addSiteDomain, listSiteDomains, normalizeDomain, removeSiteDomain } from "../services/siteDomains.js";
+import { setNoindex } from "../services/siteSeo.js";
+import { executeAlign } from "../services/alignApply.js";
+import type { AlignAction, AlignDiff } from "../services/alignDiff.js";
+import { bucketModel, databaseModel, diffsForIds, overviewRows } from "../services/schemaModel.js";
+import { renderDrill, renderOverview, renderSchemaFailure, renderSchemaMessage, type SchemaScope } from "./schemaView.js";
 
 type DetailsMode = { kind: "project"; projectPath: string } | { kind: "resource"; projectPath: string; group: "sites" | "functions"; id: string };
 type View = DetailsMode | { kind: "align"; projectPath: string };
@@ -23,6 +34,7 @@ export class DetailsPanel {
   private returnTo: DetailsMode = { kind: "project", projectPath: "" };
   private alignState: AlignState = { local: {}, remote: {}, diffs: [] };
   private generation = 0;
+  private schema: { projectPath: string; state?: AlignState | undefined; error?: string | undefined; loading: boolean; database?: string | undefined; bucket?: string | undefined; failure?: { scope: SchemaScope; text: string } | undefined } = { projectPath: "", loading: false };
   private onChanged: () => void = () => undefined;
 
   private constructor(private readonly panel: vscode.WebviewPanel, private readonly nonce: string) {
@@ -38,12 +50,7 @@ export class DetailsPanel {
 
   static async show(view: View, onChanged: () => void): Promise<void> {
     if (!DetailsPanel.current) {
-      const panel = vscode.window.createWebviewPanel(
-        "projectCreator.details",
-        "Project details",
-        vscode.ViewColumn.One,
-        { enableScripts: true, retainContextWhenHidden: true },
-      );
+      const panel = SharedTab.open("Project details");
       DetailsPanel.current = new DetailsPanel(panel, randomBytes(16).toString("base64"));
     }
     DetailsPanel.current.onChanged = onChanged;
@@ -142,8 +149,119 @@ export class DetailsPanel {
       return;
     }
     const request = message && typeof message === "object" ? message as Record<string, unknown> : {};
+    if (typeof request.type === "string" && request.type.startsWith("schema")) {
+      await this.onSchema(view, request);
+      return;
+    }
     if (request.type === "openConsole") {
       await this.openConsole(view, request);
+      return;
+    }
+    if ((request.type === "domainsReady" || request.type === "domainsRefresh") && view.kind === "resource" && view.group === "sites") {
+      void this.panel.webview.postMessage({ type: "domainsHtml", html: renderDomains("Loading…") });
+      try {
+        void this.panel.webview.postMessage({ type: "domainsHtml", html: renderDomains(await listSiteDomains(view.projectPath, view.id)) });
+      } catch (error) {
+        void this.panel.webview.postMessage({ type: "domainsHtml", html: renderDomains(`Could not read the domains: ${formatCommandError(error)}`) });
+      }
+      return;
+    }
+    if (request.type === "addDomain" && view.kind === "resource" && view.group === "sites") {
+      try {
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Adding the domain" }, () => addSiteDomain(view.projectPath, view.id, typeof request.domain === "string" ? request.domain : ""));
+        void vscode.window.showInformationMessage("Domain added. Point its DNS at Appwrite so it can be verified; its status is shown in the list.");
+        void this.panel.webview.postMessage({ type: "domainsHtml", html: renderDomains(await listSiteDomains(view.projectPath, view.id)), clear: true });
+      } catch (error) {
+        void vscode.window.showErrorMessage(formatCommandError(error));
+      }
+      return;
+    }
+    if ((request.type === "resourcePush" || request.type === "resourcePull") && view.kind === "resource") {
+      await this.syncResource(view, request.type === "resourcePush");
+      return;
+    }
+    if (request.type === "resourcesReady" && view.kind === "project") {
+      await this.loadResourceLists(view.projectPath);
+      return;
+    }
+    if ((request.type === "listPush" || request.type === "listPull") && (request.group === "sites" || request.group === "functions") && typeof request.id === "string") {
+      await this.syncResource({ kind: "resource", projectPath: view.projectPath, group: request.group, id: request.id }, request.type === "listPush");
+      return;
+    }
+    if (request.type === "removeProject" && view.kind === "project") {
+      await this.removeProject(view.projectPath, request.options);
+      return;
+    }
+    if (request.type === "openDomain" && typeof request.domain === "string") {
+      try {
+        void vscode.env.openExternal(vscode.Uri.parse(`https://${normalizeDomain(request.domain)}`));
+      } catch (error) {
+        void vscode.window.showErrorMessage(formatCommandError(error));
+      }
+      return;
+    }
+    if (request.type === "removeDomain" && view.kind === "resource" && view.group === "sites" && typeof request.id === "string") {
+      const name = typeof request.domain === "string" ? request.domain : "this domain";
+      if ((await vscode.window.showWarningMessage(`Remove ${name} from this site? The domain stops serving it.`, { modal: true }, "Remove")) !== "Remove") {
+        return;
+      }
+      try {
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Removing the domain" }, () => removeSiteDomain(view.projectPath, view.id, request.id as string));
+        void this.panel.webview.postMessage({ type: "domainsHtml", html: renderDomains(await listSiteDomains(view.projectPath, view.id)) });
+      } catch (error) {
+        void vscode.window.showErrorMessage(formatCommandError(error));
+      }
+      return;
+    }
+    if (request.type === "noindex" && typeof request.on === "boolean" && view.kind === "resource" && view.group === "sites") {
+      try {
+        const settings = await readProjectSettings(view.projectPath);
+        const site = settings.sites.find((item) => item.id === view.id);
+        if (!site?.path) {
+          throw new Error("This site has no folder in appwrite.config.json.");
+        }
+        const files = await setNoindex(path.join(view.projectPath, site.path), site.outputDirectory, request.on);
+        const names = files.map((file) => path.relative(view.projectPath, file)).join(", ") || "no files";
+        void vscode.window.showWarningMessage(`${request.on ? "noindex added" : "noindex removed"} (${names}). Deploy the site for this to take effect.`);
+      } catch (error) {
+        void vscode.window.showErrorMessage(formatCommandError(error));
+        await this.paint();
+      }
+      return;
+    }
+    if (request.type === "recheck") {
+      try {
+        const message = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: "Checking the Appwrite project" },
+          () => vscode.commands.executeCommand<string>("projectCreator.recheckProject", view.projectPath),
+        );
+        void vscode.window.showInformationMessage(message ?? "Checked.");
+        this.onChanged();
+        await this.paint();
+      } catch (error) {
+        void vscode.window.showErrorMessage(formatCommandError(error));
+      }
+      return;
+    }
+    if (request.type === "dashboard") {
+      await vscode.commands.executeCommand("projectCreator.openDashboard");
+      return;
+    }
+    if (request.type === "setAlerts") {
+      const current = getAlertPrefs(view.projectPath);
+      const config = request.config === "off" || request.config === "notify" || request.config === "push" || request.config === "pull" ? (request.config as ConfigAlert) : current.config;
+      await saveAlertPrefs(view.projectPath, {
+        config,
+        git: typeof request.git === "boolean" ? request.git : current.git,
+        configMinutes: request.configMinutes === undefined ? current.configMinutes : minutes(request.configMinutes),
+        gitMinutes: request.gitMinutes === undefined ? current.gitMinutes : minutes(request.gitMinutes),
+      });
+      return;
+    }
+    if (request.type === "toggleAppwrite") {
+      await vscode.commands.executeCommand("projectCreator.toggleNonAppwrite", view.projectPath);
+      this.onChanged();
+      await this.paint();
       return;
     }
     if (request.type === "openRepo") {
@@ -172,11 +290,233 @@ export class DetailsPanel {
     }
     try {
       await handle(view, message);
+      if (message && typeof message === "object" && (message as { type?: unknown }).type === "linkAppwrite" && isNonAppwrite(view.projectPath)) {
+        // A linked project is an Appwrite project, so the "non-Appwrite" mark no longer applies.
+        await vscode.commands.executeCommand("projectCreator.toggleNonAppwrite", view.projectPath);
+      }
       this.onChanged();
       await this.paint();
       void vscode.window.showInformationMessage("Saved.");
     } catch (error) {
       void vscode.window.showErrorMessage(error instanceof Error ? error.message : "Save failed.");
+    }
+  }
+
+  private async onSchema(view: DetailsMode, request: Record<string, unknown>): Promise<void> {
+    if (view.kind !== "project") {
+      return;
+    }
+    if (this.schema.projectPath !== view.projectPath) {
+      this.schema = { projectPath: view.projectPath, loading: false };
+    }
+    const scope: SchemaScope | undefined = request.scope === "database" || request.scope === "storage" ? request.scope : undefined;
+    const id = typeof request.id === "string" ? request.id : "";
+    if (request.type === "schemaReady") {
+      if (!this.schema.state && !this.schema.loading) {
+        await this.loadSchema(view.projectPath);
+      } else {
+        this.postSchema();
+      }
+    } else if (request.type === "schemaDismiss") {
+      this.schema.failure = undefined;
+      this.postSchema();
+    } else if (request.type === "schemaRefresh") {
+      this.schema.failure = undefined;
+      await this.loadSchema(view.projectPath);
+    } else if (request.type === "schemaOpen" && scope && id) {
+      if (scope === "database") {
+        this.schema.database = id;
+      } else {
+        this.schema.bucket = id;
+      }
+      this.postSchema();
+    } else if (request.type === "schemaBack" && scope) {
+      if (scope === "database") {
+        this.schema.database = undefined;
+      } else {
+        this.schema.bucket = undefined;
+      }
+      this.postSchema();
+    } else if (request.type === "schemaResolve" && scope && id && (request.choice === "config" || request.choice === "appwrite")) {
+      const diff = this.schema.state?.diffs.find((item) => item.id === id && inScope(item, scope) && item.presence !== "changed");
+      if (diff) {
+        await this.applySchema(view.projectPath, scope, [diff], request.choice);
+      }
+    } else if (request.type === "schemaApply" && scope && (request.direction === "push" || request.direction === "pull")) {
+      const ids = Array.isArray(request.ids) ? request.ids.filter((item): item is string => typeof item === "string") : [];
+      const selected = diffsForIds(this.schema.state?.diffs ?? [], ids).filter((item) => inScope(item, scope));
+      if (selected.length === 0) {
+        void vscode.window.showInformationMessage("Tick the items to push or pull first.");
+        return;
+      }
+      await this.applySchema(view.projectPath, scope, selected, request.direction === "push" ? "appwrite" : "config");
+    }
+  }
+
+  private async loadSchema(projectPath: string): Promise<void> {
+    this.schema.loading = true;
+    this.schema.error = undefined;
+    this.postSchema();
+    try {
+      const state = await loadAlignState(projectPath);
+      if (this.schema.projectPath === projectPath) {
+        this.schema.state = state;
+      }
+    } catch (error) {
+      this.schema.state = undefined;
+      this.schema.error = `Could not compare with Appwrite: ${formatCommandError(error)}`;
+    }
+    this.schema.loading = false;
+    this.postSchema();
+  }
+
+  private postSchema(): void {
+    const { state, error, loading } = this.schema;
+    const html = (scope: SchemaScope): string => {
+      if (loading || (!state && !error)) {
+        return renderSchemaMessage("Comparing appwrite.config.json with Appwrite…", false);
+      }
+      if (error || !state) {
+        return renderSchemaMessage(error ?? "No data.");
+      }
+      const open = scope === "database" ? this.schema.database : this.schema.bucket;
+      if (open) {
+        const key = scope === "database" ? "tablesDB" : "buckets";
+        const names = [...(state.local[key] as Array<{ $id?: string; name?: string }> | undefined ?? []), ...(state.remote[key] as Array<{ $id?: string; name?: string }> | undefined ?? [])];
+        const name = names.find((item) => item.$id === open)?.name || open;
+        return renderDrill(name, scope === "database" ? databaseModel(state.local, state.remote, state.diffs, open) : bucketModel(state.local, state.remote, state.diffs, open));
+      }
+      return renderOverview(scope, overviewRows(state.local, state.remote, state.diffs, scope === "database" ? "database" : "bucket"));
+    };
+    const failure = this.schema.failure;
+    const withFailure = (scope: SchemaScope): string => (failure?.scope === scope && !loading ? renderSchemaFailure(failure.text) : "") + html(scope);
+    void this.panel.webview.postMessage({ type: "schemaHtml", database: withFailure("database"), storage: withFailure("storage") });
+  }
+
+  /** Applies chosen differences after showing what will happen, then compares again. */
+  private async applySchema(projectPath: string, scope: SchemaScope, selected: AlignDiff[], choice: AlignAction): Promise<void> {
+    const state = this.schema.state;
+    if (!state) {
+      return;
+    }
+    const destructive = selected.filter((diff) => (choice === "appwrite" && diff.presence === "remote-only") || (choice === "config" && diff.presence === "local-only"));
+    const where = choice === "appwrite" ? "Appwrite" : "appwrite.config.json";
+    const warning = destructive.length > 0
+      ? ` This deletes from ${where}: ${destructive.map((diff) => (diff.field ? `${diff.title}.${diff.field}` : diff.title)).join(", ")}. Deleting a column or a table can remove data.`
+      : "";
+    const summary = `${choice === "appwrite" ? "Push to Appwrite" : "Pull into appwrite.config.json"}: ${selected.length} change${selected.length === 1 ? "" : "s"}.${warning}`;
+    if ((await vscode.window.showWarningMessage(summary, { modal: true }, "Apply")) !== "Apply") {
+      return;
+    }
+    try {
+      const choices = Object.fromEntries(selected.map((diff) => [diff.id, choice]));
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Applying changes" }, () => executeAlign(
+        projectPath,
+        state.local,
+        state.remote,
+        selected,
+        choices,
+        state.diffs.filter((diff) => !selected.includes(diff)),
+      ));
+      void vscode.window.showInformationMessage(`Applied ${selected.length} change${selected.length === 1 ? "" : "s"}.`);
+      this.onChanged();
+      this.schema.failure = undefined;
+    } catch (error) {
+      const text = formatCommandError(error);
+      this.schema.failure = { scope, text };
+      void vscode.window.showErrorMessage(text);
+    }
+    await this.loadSchema(projectPath);
+  }
+
+  /** Removes the chosen parts of a project after a clear confirmation, then returns to the dashboard. */
+  private async removeProject(projectPath: string, raw: unknown): Promise<void> {
+    const options = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    const parts = { folder: options.folder === true, appwrite: options.appwrite === true, git: options.git === true };
+    const list = options.list === true || parts.folder;
+    if (!list && !parts.folder && !parts.appwrite && !parts.git) {
+      void vscode.window.showInformationMessage("Tick what to remove first.");
+      return;
+    }
+    const settings = await readProjectSettings(projectPath, await readGitRemote(projectPath));
+    const lines = [
+      parts.git ? `• the GitHub repository ${settings.gitRemote}` : "",
+      parts.appwrite ? `• the Appwrite project ${settings.projectId} with all its data` : "",
+      parts.folder ? `• the folder ${projectPath} with all its files` : "",
+      list ? "• the project from the Project Starter list" : "",
+    ].filter(Boolean);
+    const open = windowStatus(projectPath) === "none" ? "" : " This folder is open in an editor window.";
+    const picked = await vscode.window.showWarningMessage(`Remove ${settings.projectName || projectPath}? This permanently deletes:\n${lines.join("\n")}\nThis cannot be undone.${open}`, { modal: true }, "Remove");
+    if (picked !== "Remove") {
+      return;
+    }
+    const outcomes = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: "Removing the project" },
+      () => removeParts({ projectPath, projectId: settings.projectId, gitRemote: settings.gitRemote }, parts),
+    );
+    const failed = outcomes.filter((outcome) => !outcome.ok);
+    if (list && !failed.some((outcome) => outcome.label === "Local folder")) {
+      await vscode.commands.executeCommand("projectCreator.removeProject", projectPath);
+    }
+    if (failed.length > 0) {
+      void vscode.window.showErrorMessage(`Could not remove: ${failed.map((outcome) => `${outcome.label} (${outcome.message})`).join("; ")}`);
+    }
+    const done = outcomes.filter((outcome) => outcome.ok).map((outcome) => outcome.label);
+    if (list || done.length > 0) {
+      void vscode.window.showInformationMessage(`Removed: ${[...done, ...(list && !failed.some((outcome) => outcome.label === "Local folder") ? ["from the list"] : [])].join(", ")}.`);
+    }
+    this.onChanged();
+    if (list && !failed.some((outcome) => outcome.label === "Local folder")) {
+      await vscode.commands.executeCommand("projectCreator.openDashboard");
+    } else {
+      await this.paint();
+    }
+  }
+
+  /** Compares the sites and functions in the config with the ones in Appwrite and shows what exists on one side only. */
+  private async loadResourceLists(projectPath: string): Promise<void> {
+    const settings = await readProjectSettings(projectPath);
+    if (!settings.projectId) {
+      return;
+    }
+    try {
+      const [sites, functions] = await Promise.all([listRemoteResources(projectPath, "sites"), listRemoteResources(projectPath, "functions")]);
+      void this.panel.webview.postMessage({ type: "resourcesHtml", sites: renderResourceList("site", settings.sites, sites), functions: renderResourceList("function", settings.functions, functions) });
+    } catch {
+      // Without a connection to Appwrite the lists stay as they are: the local ones.
+    }
+  }
+
+  /** Pushes a resource without a Git link to Appwrite, or pulls it from there, after a confirmation. */
+  private async syncResource(view: Extract<DetailsMode, { kind: "resource" }>, push: boolean): Promise<void> {
+    const settings = await readProjectSettings(view.projectPath);
+    const resource = (view.group === "sites" ? settings.sites : settings.functions).find((item) => item.id === view.id);
+    if (push && (!resource || resource.providerRepositoryId)) {
+      void vscode.window.showWarningMessage(resource ? "This resource has a Git link: it deploys through Git." : "This resource is not in the project.");
+      return;
+    }
+    const kind = view.group === "sites" ? "site" : "function";
+    const name = resource?.name ?? view.id;
+    const question = push
+      ? `Push ${kind} ${name} to Appwrite? Its local settings and code replace the remote ones and a new deployment starts.`
+      : !resource
+        ? `Pull ${kind} ${name} from Appwrite into this project? It is added to appwrite.config.json and its code is downloaded.`
+        : resource.providerRepositoryId
+          ? `Pull the settings of ${kind} ${name} from Appwrite into appwrite.config.json? Its code comes from Git and is not touched.`
+          : `Pull ${kind} ${name} from Appwrite? Its settings and latest code overwrite the local ones in ${resource.path}; files that exist only locally are kept.`;
+    if ((await vscode.window.showWarningMessage(question, { modal: true }, push ? "Push" : "Pull")) === undefined) {
+      return;
+    }
+    try {
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `${push ? "Pushing" : "Pulling"} ${name}` },
+        () => (push ? pushResource(view.projectPath, view.group, view.id) : pullResource(view.projectPath, view.group, view.id, { code: !resource?.providerRepositoryId })),
+      );
+      void vscode.window.showInformationMessage(push ? `Pushed ${name}. The deployment is building in Appwrite.` : `Pulled ${name} from Appwrite.`);
+      this.onChanged();
+      await this.paint();
+    } catch (error) {
+      void vscode.window.showErrorMessage(formatCommandError(error));
     }
   }
 
@@ -457,4 +797,8 @@ function isAlignRequest(message: unknown): message is { type: "align" } {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+function inScope(diff: AlignDiff, scope: SchemaScope): boolean {
+  return scope === "storage" ? diff.kind === "bucket" : diff.kind === "database" || diff.kind === "table" || diff.kind === "column" || diff.kind === "index";
 }
