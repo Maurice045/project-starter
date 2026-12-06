@@ -10,6 +10,7 @@ import {
 } from "./projectStore.js";
 import type { ResourceSummary } from "./projectConfig.js";
 import { detectKinds } from "../services/projectScan.js";
+import { WINDOW_LABELS, windowStatus } from "../services/windowRegistry.js";
 
 export type ProjectFilter = "all" | "git" | "appwrite";
 
@@ -111,7 +112,8 @@ export class ProjectNode extends vscode.TreeItem {
     super(project.name, vscode.TreeItemCollapsibleState.None);
     this.projectPath = project.path;
     const badges = [kinds.git ? "Git" : "", kinds.appwrite ? "Appwrite" : ""].filter((badge) => badge.length > 0).join(" + ");
-    this.description = exists ? [badges, project.path].filter((part) => part.length > 0).join(" · ") : "folder missing";
+    const open = windowStatus(project.path);
+    this.description = exists ? [open === "none" ? "" : WINDOW_LABELS[open], badges, project.path].filter((part) => part.length > 0).join(" · ") : "folder missing";
     this.tooltip = project.path;
     this.contextValue = "createdProject";
     this.iconPath = new vscode.ThemeIcon(exists ? "folder" : "warning");

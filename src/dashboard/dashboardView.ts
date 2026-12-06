@@ -6,6 +6,7 @@ export interface DashboardProject {
   appwrite: boolean;
   favourite?: boolean;
   archived?: boolean;
+  window?: "this" | "other" | "none";
 }
 
 /** One folder found by "Scan for projects". */
@@ -86,6 +87,7 @@ h3 button.link { font-size: 1rem; font-weight: 650; }
 .path { margin: 0; color: var(--vscode-descriptionForeground); word-break: break-all; font-size: 0.85rem; }
 .badges { display: flex; gap: 6px; flex-wrap: wrap; }
 .badge { padding: 1px 10px; border-radius: 999px; background: #d4d4d4; color: #2b2b2b; font-size: 0.72rem; font-weight: 600; }
+.badge.open { background: var(--vscode-badge-background, #4d78cc); color: var(--vscode-badge-foreground, #fff); }
 .badge.warn { background: var(--vscode-inputValidation-warningBackground, #d4d4d4); color: var(--vscode-foreground); }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .empty { margin: 0; color: var(--vscode-descriptionForeground); }
@@ -189,6 +191,8 @@ function renderProject(project: DashboardProject): string {
     project.git ? `<span class="badge">Git</span>` : "",
     project.appwrite ? `<span class="badge">Appwrite</span>` : "",
     project.exists ? "" : `<span class="badge warn">Folder missing</span>`,
+    project.window === "this" ? `<span class="badge open">This project</span>` : "",
+    project.window === "other" ? `<span class="badge open">Project opened in another window</span>` : "",
   ].join("");
   const path = escapeAttr(project.path);
   const favourite = project.favourite === true;

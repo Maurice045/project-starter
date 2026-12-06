@@ -9,6 +9,7 @@ import { CreatedProjectStore, CreatedProjectsTree, FILTER_LABELS, GroupNode, typ
 import { DashboardPanel } from "./dashboard/dashboardPanel.js";
 import { AccountsPanel } from "./webview/accountsPanel.js";
 import { ChangeMonitor } from "./monitor/changeMonitor.js";
+import { setWindowRegistry, windowStatus, WindowRegistry } from "./services/windowRegistry.js";
 import { ProjectWizardPanel } from "./webview/panel.js";
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -16,6 +17,13 @@ export function activate(context: vscode.ExtensionContext): void {
   const store = new CreatedProjectStore(context);
   const projectsTree = new CreatedProjectsTree(store);
   context.subscriptions.push(output, projectsTree);
+  const windows = new WindowRegistry(context);
+  setWindowRegistry(windows);
+  context.subscriptions.push(windows, windows.onDidChange(() => projectsTree.refresh()));
+  const here = store.list().find((project) => windowStatus(project.path) === "this");
+  if (here) {
+    void vscode.window.showInformationMessage(`This project: ${here.name}`);
+  }
   const view = vscode.window.createTreeView(PROJECTS_VIEW_ID, { treeDataProvider: projectsTree });
   context.subscriptions.push(view);
   context.subscriptions.push(projectsTree.onDidChangeTreeData(() => DashboardPanel.refresh()));
@@ -97,6 +105,9 @@ export function activate(context: vscode.ExtensionContext): void {
       const projectPath = readProjectPath(value);
       if (!projectPath) {
         return;
+      }
+      if (windowStatus(projectPath) === "other") {
+        void vscode.window.showInformationMessage("Project opened in another window");
       }
       await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(projectPath), {
         forceNewWindow: true,

@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import { detectKinds, findProjects } from "../services/projectScan.js";
 import type { ProjectScan } from "../protocol.js";
 import type { CreatedProjectStore } from "../sidebar/projectTree.js";
+import { windowStatus } from "../services/windowRegistry.js";
 import { renderDashboard, type DashboardProject, type ScanView } from "./dashboardView.js";
 
 /** The tab that opens with the extension: settings, notifications, the project overview and information about the extension. */
@@ -61,7 +62,7 @@ export class DashboardPanel {
     const archived = new Set(this.store.archived());
     const projects: DashboardProject[] = await Promise.all(this.store.list().map(async (project) => {
       const kinds = await detectKinds(project.path).catch(() => undefined);
-      return { name: project.name, path: project.path, favourite: favourites.has(project.path), archived: archived.has(project.path), exists: kinds !== undefined, git: kinds?.git === true, appwrite: kinds?.appwrite === true };
+      return { name: project.name, path: project.path, favourite: favourites.has(project.path), archived: archived.has(project.path), window: windowStatus(project.path), exists: kinds !== undefined, git: kinds?.git === true, appwrite: kinds?.appwrite === true };
     }));
     const packageJson = this.context.extension.packageJSON as { description?: string; version?: string };
     const nonce = randomBytes(16).toString("base64");
