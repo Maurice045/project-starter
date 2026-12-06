@@ -2,12 +2,15 @@
 
 A project starter to quickly create, connect, or manage projects in VS Code or another editor based on VS Code. Create or connect Appwrite projects, sites, and functions. Load Appwrite and GitHub setups from catalog templates and GitHub repositories, without the use of annoying terminal commands.
 
+> **Enjoying Project Starter?** I would really appreciate it if you left a review and a short comment to let me know you value the extension. Knowing that it is being used keeps me motivated to keep developing it. You can do this right from the Extensions view of VS Code, Cursor, or Antigravity: open **Project Starter** there and use the ratings and reviews. Thank you!
+
 **What is possible, per domain**
 
 | Domain | You can |
 | --- | --- |
 | [Start a project](#start-a-project) | Create from scratch, from an existing Appwrite project, or from a Git repository; add folders that already are projects, one by one or by scanning a folder |
-| [Accounts](#accounts) | See which GitHub and Appwrite account is signed in, switch between accounts, sign in to Appwrite Cloud or to several self-hosted endpoints |
+| [Dashboard](#dashboard) | A tab that opens with the extension: your projects as a list or a grid, buttons for **Add new** and **Scan for projects**, and icons for accounts, notifications and settings, and information about the extension |
+| [Accounts](#accounts) | A separate view that shows which GitHub and Appwrite account is signed in, switches between accounts, and signs in to Appwrite Cloud or to several self-hosted endpoints |
 | [Local](#local) | Create the project folder, reuse existing folders, keep a filterable project list in the sidebar, open projects in a new window |
 | [Project](#project) | Create or link an Appwrite project, add a first Auth user, align `appwrite.config.json` with Appwrite |
 | [Change alerts](#change-alerts) | Get notified when `appwrite.config.json` drifts from Appwrite or when the Git repository has new commits, checked periodically as set in the settings |
@@ -18,9 +21,23 @@ A project starter to quickly create, connect, or manage projects in VS Code or a
 
 ## At a glance
 
+### Dashboard
+
+The tab that opens with the extension: your projects as a list or a grid, with favourites first, a filter for Git, Appwrite or archived projects, and buttons for **Add new** and **Scan for projects**. At the bottom, two blocks sit side by side: information about the extension and a request for a review.
+
+![Dashboard](images/dashboard.png)
+
+**Scan for projects** lists what it finds with checkboxes; folders can be excluded from future scans.
+
+![Scan for projects](images/dashboard-scan.png)
+
 ### New project wizard
 
-Choose how to start, then the folder and project name, and decide whether to connect Git and Appwrite.
+**Add new** opens a grid with the four ways to start.
+
+![Choose how to start](images/wizard-start.png)
+
+For a new project, choose the folder and the project name, and switch Appwrite and GitHub on or off.
 
 ![New project wizard](images/wizard.png)
 
@@ -36,11 +53,27 @@ Create an Appwrite function from a catalog template, an empty folder, or a clone
 
 ![Function creation](images/function.png)
 
+### Accounts
+
+Check which GitHub and Appwrite accounts are signed in, switch between them, sign in to another one, or sign out.
+
+![Accounts](images/accounts.png)
+
 ### Project details
 
-See the Appwrite project, sites, functions, and Git repository of a project at a glance.
+See a project at a glance. Click the pen next to the title to rename the project. The icon buttons at the top right open the project in a new window; on the **Appwrite** tab they align the config and open the project in the Appwrite console. The page has two tabs: **Appwrite** shows the general project details, with **Functions**, **Sites** and **Environment variables** (the global variables) as tabs below them, and **GitHub** shows the linked repository. When no Appwrite project or repository is linked, a notice offers **Scan project folder** to look for an `appwrite.config.json` and a Git repository.
 
 ![Project details](images/project-details.png)
+
+A site or function has its own page: a chevron to go back, the pen to rename, and icon buttons to open it in a new window, in the Appwrite console, or to delete it. Its **Build settings** tab holds the build settings and, for Git-deployed resources, the Git settings; its **Environment variables** tab pushes and pulls the variables of that site or function.
+
+![Site details](images/resource-details.png)
+
+### Environment variables
+
+Two columns of keys, local on the left and Appwrite on the right. Tick keys and use the arrows to push or pull them.
+
+![Environment variables](images/project-env.png)
 
 ### Align Appwrite config
 
@@ -50,31 +83,45 @@ Compare your local `appwrite.config.json` with the remote Appwrite project and a
 
 ## Start a project
 
-**New project** opens with four ways to start:
+**New project** opens with a grid of the four ways to start. Click a card to continue; **Previous** brings you back to the grid.
 
-1. **Create from scratch.** The classic wizard: choose a folder and a name, then optionally connect Git and Appwrite and add a site, a function, and a first user.
+1. **Create from scratch.** The first step asks for the parent folder and the project name, with two switches below: **Add Appwrite** (on by default) and **Add GitHub**. The Appwrite steps (project, site, function, first user, push) come first when Appwrite is on, and the Git step comes last when GitHub is on.
 2. **Create from an existing Appwrite project.**
-   - Steps: **Project**, **Accounts**, **Appwrite-project** (you pick the project), and **Git-repository** when you want one.
+   - Steps: **Project**, **Appwrite-project** (you pick the project), and **Git-repository**, which starts with the question whether to create a repository.
    - The folder is initialised for that project (`appwrite init project`), then all of its sites and functions are pulled, with the source code of their latest deployment (`appwrite pull site` and `appwrite pull function`). `.env` is written as well.
-   - On the first step you are asked whether to create a GitHub repository for it. If you do, the pulled project is committed and pushed to a new repository.
+   - On the last step you are asked whether to create a GitHub repository for it. If you do, the pulled project is committed and pushed to a new repository.
    - If pulling sites or functions fails (for example because there are none), the progress screen says so and the project is still created. A sign-in problem does stop it.
 3. **Create from a Git repository.**
-   - Steps: **Project**, **Accounts**, **Git-repository**.
+   - Steps: **Project**, **Git-repository**.
    - Pick one of your repositories or paste a clone URL. For a GitHub repository, the wizard looks for an `appwrite.config.json` **before cloning** and shows the project name and id, the endpoint, and the number of sites and functions.
    - After cloning, the folder is scanned again. With a valid config the project is linked to that Appwrite project and `.env` is written; without one it becomes a plain Git project. For repositories that are not on GitHub the scan happens after cloning.
 4. **Add a folder on this computer that already is a project.** Nothing is created or changed; the folder is only added to the project list.
    - Choose the folder. The **Scan** step shows whether it contains a **Git repository** (with its remote and branch; a repository above the folder counts) and an **`appwrite.config.json`** (project, endpoint, number of sites and functions). Missing parts are reported and the project is still added; only an unreadable `appwrite.config.json` blocks it.
    - **Scan folder for existing projects** searches the chosen folder and its subfolders (up to three levels deep) for every folder that holds a `.git` or an `appwrite.config.json`, and lets you tick the ones to add. A folder that is a project is not searched further; `node_modules`, `dist`, `build`, `vendor`, `target`, and hidden folders are skipped, and at most 200 projects are listed.
 
+## Dashboard
+
+Opening the extension (its icon in the activity bar) also opens the **Project Starter** tab. You can open it again with **Project Starter: Open dashboard**, and turn the automatic opening off with the setting `projectCreator.dashboard.openWithSidebar`.
+
+- **Add new** starts the new project wizard, and **Scan for projects** lets you pick a folder and add the Git and Appwrite projects inside it to the list.
+- **Favourites and archive:** every project has a star and an archive button. Favourites are listed first. Archived projects leave the overview and only show under **Archived** in the filter dropdown, where the same button restores them.
+- **Scan for projects** shows the result as a list of checkboxes: tick the projects to add. **Exclude from future scans** hides a folder from later scans; **Show excluded results** brings those back, and unticking the exclusion makes a folder available again.
+- The icon buttons open the **Accounts** view, the settings of the [change alerts](#change-alerts) (**Notifications**) and all settings of the extension (**Settings**).
+- **Projects:** every project in your list as a **list** or a **grid** (the choice is remembered), with a **Git** and **Appwrite** label, and filter buttons for all, Git, or Appwrite projects. Click the name or **Project details** to open the project details, and **Run project** to open the folder in a new window. The star (favourite) and archive buttons sit in the top right corner of every project. A project whose folder was moved or deleted is marked **Folder missing**.
+- **About this extension:** the description, the version, and links to [code045.nl](https://code045.nl), [github.com/WeAreCode045](https://github.com/WeAreCode045), and support@code045.nl.
+
 ## Accounts
 
-Whenever the wizard uses GitHub or Appwrite, it has an **Accounts** step that always shows which account the CLI is signed in with, and lets you switch or sign in to another one. The **Git** and **Appwrite** steps no longer show sign-in details. They use the account chosen here, and when you are not signed in they show **Back to Accounts** instead of the form. **Next** on the Accounts step stays disabled until every account the project needs is signed in.
+Accounts have their own view, separate from the wizard. Open it with the **user icon** in the title of the Project Starter sidebar, next to New project, the change check, the filter, and refresh, or with **Project Starter: Accounts**. It always shows which account each CLI is signed in with, and lets you switch or sign in to another one.
+
+The wizard no longer has an accounts step. Its **Git** and **Appwrite** steps use the account that is active in the CLI, and when you are not signed in they show **Open Accounts** and **Refresh** instead of the form. After signing in, go back to the wizard: it checks the accounts again when you return to it.
 
 - **GitHub:** the active account on `github.com`, a **Switch** button for every other account the GitHub CLI knows (`gh auth switch`), and **Sign in with another GitHub account**, which shows a one-time code and opens `github.com/login/device`.
 - **Appwrite:** the active account and endpoint, and a **Switch to** list with every account the Appwrite CLI has a session for (`appwrite login --switch`) plus your saved self-hosted connections.
 - **Signing in to Appwrite starts with a question: Appwrite Cloud or a self-hosted endpoint?**
   - **Appwrite Cloud** shows a one-time code and opens the confirmation page in your browser.
   - **Self-hosted** asks for the endpoint, your email and password, an MFA factor and code when MFA is on, and whether to accept a self-signed certificate.
+- **Sign out:** every account in the list has a **Sign out** button, after a confirmation. It removes that account from the GitHub CLI (`gh auth logout`) or the Appwrite CLI (`appwrite logout`). A saved self-hosted connection stays saved until you use **Forget**.
 - **Several self-hosted connections:** with **Save this connection** ticked, the endpoint, email, MFA factor, and certificate choice are remembered, and the password goes to your system keychain (VS Code secret storage). Saved connections appear in a list on the sign-in form and in **Switch to**; **Forget** removes one. When a stored CLI session has expired, switching signs in again with the saved password. A single login saved by an earlier version is moved into this list automatically.
 - Sessions without an account email (API-key sessions) cannot be switched to by account and are not listed.
 
@@ -125,7 +172,7 @@ The Appwrite project behind your folder.
 - **Clone instead:** pick one of your repositories or paste a clone URL; it is cloned into the new project folder.
 - **Link later:** project details can create or clone a repository for a project that has none yet.
 - **Sign in and switch accounts:** see [Accounts](#accounts). Creating or linking a repository uses the account that is active there.
-- **Git is optional:** answer **No** to skip it. Git comes before Appwrite in the wizard.
+- **Git is optional:** leave **Add GitHub** off on the first step to skip it. Git is the last step of the wizard, after the Appwrite steps.
 
 ## Change alerts
 
@@ -147,7 +194,7 @@ You can enable either one or both, each with its own interval. A change of the s
 
 ## Environment variables
 
-The details page of a project, a site, and a function has an **Environment variables** card. It shows which of `.env` and `.env.local` exist in that folder and how many variables each holds (the values are never shown):
+The **Environment variables** tab of a project (global variables), a site, and a function shows two columns of keys: the **Local** file on the left and **Appwrite** on the right, each key marked as in sync, differs, or only on one side (the values are never shown):
 
 | Page | Folder | Appwrite side |
 | --- | --- | --- |
@@ -155,10 +202,10 @@ The details page of a project, a site, and a function has an **Environment varia
 | Site | the folder of the site in `appwrite.config.json` | the **variables of that site** |
 | Function | the folder of the function in `appwrite.config.json` | the **variables of that function** |
 
-Choose the file, then:
+Choose the file, tick the keys you want to move, then use the arrows between the columns:
 
-- **Push to Appwrite** creates the variables that do not exist yet and changes the ones that do. Before anything is sent you see which keys will be created and changed, and you confirm. Names that are not valid variable names, empty values, and values longer than 8192 characters are skipped and listed.
-- **Pull from Appwrite** writes the variables into the chosen file (it is created when missing). Other lines and comments in the file stay, and the same key is replaced. You are asked to confirm only when local values would be replaced.
+- **→ Push** sends the ticked local keys to Appwrite. It creates the variables that do not exist yet and changes the ones that do. Before anything is sent you see which keys will be created and changed, and you confirm. **Refresh** reads the Appwrite column again. Names that are not valid variable names, empty values, and values longer than 8192 characters are skipped and listed.
+- **← Pull** writes the ticked Appwrite keys into the chosen file (it is created when missing). Other lines and comments in the file stay, and the same key is replaced. You are asked to confirm only when local values would be replaced.
 
 Good to know:
 
@@ -179,13 +226,12 @@ A missing CLI, a missing login, or an invalid name does not close the wizard. Th
 ## How to use
 
 1. Open **Project Starter: for Appwrite & Github Projects** in the activity bar and choose **New project**.
-2. Choose how to start (see [Start a project](#start-a-project)). For a new project, choose the folder and the name, and answer whether Git and Appwrite should be connected. **No** skips that part.
-3. **Accounts:** check the GitHub and Appwrite accounts, switch, or sign in.
-4. **Git:** create a repository and push `main`, or clone an existing one.
-5. **Appwrite project:** select an existing project or enter a name and ID for a new one.
-6. **Site** and **Function:** answer whether to create each. **Yes** asks for a name and ID, an optional custom domain, then a template, an empty folder, or a Git URL.
-7. **Auth-user:** optionally add a first user.
-8. **Push:** optionally push the created sites and functions to Appwrite.
+2. Click a card to choose how to start (see [Start a project](#start-a-project)). For a new project, the first step asks for the folder and the name, plus the **Add Appwrite** and **Add GitHub** switches.
+3. **Appwrite project:** select an existing project or enter a name and ID for a new one. Switch **Add Appwrite** off on the first step to skip all Appwrite steps.
+4. **Site** and **Function:** answer whether to create each. **Yes** asks for a name and ID, an optional custom domain, then a template, an empty folder, or a Git URL.
+5. **Auth-user:** optionally add a first user.
+6. **Push:** optionally push the created sites and functions to Appwrite.
+7. **Git:** create a repository and push `main`, or clone an existing one. Only shown when **Add GitHub** is on.
 
 From an existing Appwrite project or a Git repository, the wizard is shorter; see [Start a project](#start-a-project). Move through it with **Previous** and **Next**.
 
@@ -208,6 +254,8 @@ On macOS and Linux the extension adds `/opt/homebrew/bin` and `/usr/local/bin` t
 
 ## Install
 
-Search for **Project Starter: for Appwrite & Github Projects** in the Extensions view. VS Code and editors based on it install this extension from Open VSX.
+Search for **Project Starter: for Appwrite & Github Projects** in the Extensions view. It is available in VS Code and in editors based on it, such as Cursor and Antigravity.
 
-To install a packaged file, run **Extensions: Install from VSIX…** and choose `project-starter-x.x.x.vsix`. Reload the window after installation.
+## Support this extension
+
+If Project Starter saves you time, please take a minute to leave a review and a comment. You can do this in the Extensions view of VS Code, Cursor, or Antigravity (open **Project Starter** and use the ratings and reviews), or with the **Leave a review** button on the dashboard. Hearing that people use and appreciate the extension keeps me motivated to keep developing it. Questions or ideas? Write to [support@code045.nl](mailto:support@code045.nl).

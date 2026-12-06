@@ -2,10 +2,10 @@ import { firstUserProblem } from "../../services/firstUserCheck.js";
 import { resourceBlockReason } from "./formLogic.js";
 import type { WizardSession } from "./session.js";
 
-export type WizardScreen = "accounts" | "scan" | "project" | "appwrite" | "site" | "function" | "user" | "git" | "push";
+export type WizardScreen = "start" | "scan" | "project" | "appwrite" | "site" | "function" | "user" | "git" | "push";
 
 const TITLES: Record<WizardScreen, string> = {
-  accounts: "Accounts",
+  start: "Start",
   scan: "Scan",
   project: "Project",
   appwrite: "Appwrite-project",
@@ -19,33 +19,27 @@ const TITLES: Record<WizardScreen, string> = {
 export function wizardScreens(session: WizardSession): WizardScreen[] {
   if (session.form.intent === "add") {
     const screen = session.form.addKind === "function" ? "function" : "site";
-    return session.form.siteEnabled || session.form.functionEnabled ? ["accounts", screen, "push"] : ["accounts", screen];
+    return session.form.siteEnabled || session.form.functionEnabled ? [screen, "push"] : [screen];
   }
   if (session.form.intent === "import") {
-    return ["project", "scan"];
+    return ["start", "project", "scan"];
   }
-  const screens: WizardScreen[] = ["project"];
-  if (usesGit(session) || usesAppwrite(session)) {
-    screens.push("accounts");
-  }
+  const screens: WizardScreen[] = ["start", "project"];
+  // Appwrite comes first; the question about GitHub is asked last.
   if (session.form.source === "appwrite") {
-    screens.push("appwrite");
-    if (usesGit(session)) {
-      screens.push("git");
-    }
-    return screens;
-  }
-  if (usesGit(session)) {
-    screens.push("git");
+    return [...screens, "appwrite", "git"];
   }
   if (session.form.source === "git") {
-    return screens;
+    return [...screens, "git"];
   }
   if (session.form.useAppwrite) {
     screens.push("appwrite", "site", "function", "user");
+    if (session.form.siteEnabled || session.form.functionEnabled) {
+      screens.push("push");
+    }
   }
-  if (session.form.useAppwrite && (session.form.siteEnabled || session.form.functionEnabled)) {
-    screens.push("push");
+  if (session.form.useGit) {
+    screens.push("git");
   }
   return screens;
 }
@@ -76,6 +70,9 @@ export function wizardTitle(screen: WizardScreen): string {
 export function stepReason(session: WizardSession, screen: WizardScreen): string {
   if (session.phase === "loading") {
     return "Loading wizard…";
+  }
+  if (screen === "start") {
+    return session.startChosen ? "" : "Choose how you want to start.";
   }
   if (screen === "project" && session.form.intent === "import") {
     if (!session.form.rootFolder.trim()) {
@@ -115,15 +112,12 @@ export function stepReason(session: WizardSession, screen: WizardScreen): string
     }
     return "";
   }
-  if (screen === "accounts") {
-    return accountsReason(session);
-  }
   if (screen === "appwrite") {
     if (!usesAppwrite(session)) {
       return "";
     }
     if (!appwriteReady(session)) {
-      return "Sign in to Appwrite on the Accounts step first.";
+      return "Sign in to Appwrite in the Accounts view first.";
     }
     if (session.form.appwriteMode === "new" && !session.form.organizationId) {
       return "Choose an Appwrite organization.";
@@ -164,7 +158,7 @@ export function stepReason(session: WizardSession, screen: WizardScreen): string
     return "";
   }
   if (!githubReady(session)) {
-    return "Sign in to GitHub on the Accounts step first.";
+    return "Sign in to GitHub in the Accounts view first.";
   }
   if (session.form.gitMode === "clone" && !session.form.remoteUrl.trim()) {
     return "Enter a clone URL.";
@@ -183,18 +177,6 @@ export function githubReady(session: WizardSession): boolean {
   return session.github.installed && session.github.loggedIn;
 }
 
-function accountsReason(session: WizardSession): string {
-  if (session.login.appwrite.status === "waiting" || session.login.github.status === "waiting") {
-    return "Finish the sign-in in your browser first.";
-  }
-  if (usesAppwrite(session) && !appwriteReady(session)) {
-    return "Sign in to Appwrite to continue.";
-  }
-  if (usesGit(session) && !githubReady(session)) {
-    return "Sign in to GitHub to continue.";
-  }
-  return "";
-}
 
 function projectEndpoint(session: WizardSession): string {
   const project = session.appwrite.projects.find((item) => item.id === session.form.existingProjectId);

@@ -1,6 +1,5 @@
 import type { AppwriteProjectSummary, GithubRepository } from "../../protocol.js";
 import { banner, el, field, fixButton } from "./dom.js";
-import { renderAccounts } from "./renderAccounts.js";
 import { renderFunctionChoices, renderSiteChoices } from "./renderResource.js";
 import type { WizardSession } from "./session.js";
 import { appwriteReady, githubReady, usesGit, wizardScreens, wizardTitle, type WizardScreen } from "./wizardSteps.js";
@@ -41,14 +40,11 @@ function renderStepHeader(session: WizardSession): HTMLElement {
 }
 
 function renderScreen(session: WizardSession, screen: WizardScreen): HTMLElement {
-  if (screen === "accounts") {
-    return renderAccounts(session);
+  if (screen === "start") {
+    return renderStart(session);
   }
   if (screen === "scan") {
     return renderScan(session);
-  }
-  if ((screen === "appwrite" && !appwriteReady(session)) || (screen === "git" && !githubReady(session))) {
-    return renderSignInRequired(screen === "appwrite" ? "Appwrite" : "GitHub");
   }
   if (screen === "project") {
     return renderProject(session);
@@ -117,11 +113,41 @@ function renderPush(session: WizardSession): HTMLElement {
   return section;
 }
 
-function renderSignInRequired(name: string): HTMLElement {
+const START_OPTIONS: Array<{ value: "scratch" | "appwrite" | "git" | "import"; title: string; text: string; icon: string }> = [
+  { value: "scratch", title: "From scratch", text: "Create a new folder, and optionally a new Appwrite project, a site, a function, and a GitHub repository.", icon: "+" },
+  { value: "appwrite", title: "From an Appwrite project", text: "Start from an existing Appwrite project. Its sites and functions are pulled into a new folder.", icon: "▲" },
+  { value: "git", title: "From a Git repository", text: "Clone a repository. It is scanned for an Appwrite project and linked when it has one.", icon: "⎇" },
+  { value: "import", title: "Existing local project", text: "Add a folder on this computer that already is a project, or scan a folder for projects.", icon: "▣" },
+];
+
+function renderStart(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
+  section.append(el("p", { className: "hint", text: "How do you want to add a project?" }));
+  const grid = el("div", { className: "start-grid", attrs: { role: "group", "aria-label": "How to start" } });
+  const current = session.form.intent === "import" ? "import" : session.form.source;
+  for (const option of START_OPTIONS) {
+    const selected = session.startChosen && option.value === current;
+    const card = el("button", {
+      className: selected ? "start-card selected" : "start-card",
+      attrs: { type: "button", "data-action": "startChoice", "data-value": option.value, "aria-pressed": String(selected) },
+    });
+    card.append(
+      el("span", { className: "start-icon", text: option.icon, attrs: { "aria-hidden": "true" } }),
+      el("strong", { text: option.title }),
+      el("span", { className: "hint", text: option.text }),
+    );
+    grid.append(card);
+  }
+  section.append(grid);
+  return section;
+}
+
+/** Adds the notice that an account is needed below a question that was answered with yes. */
+function withSignInRequired(section: HTMLElement, name: string): HTMLElement {
   section.append(
-    banner(`You are not signed in to ${name}. Go back to the Accounts step and sign in first.`, "error"),
-    fixButton("Back to Accounts", { "data-action": "goAccounts" }),
+    banner(`You are not signed in to ${name}. Sign in in the Accounts view (the user icon in the sidebar), then come back here.`, "error"),
+    fixButton("Open Accounts", { "data-action": "openAccounts" }),
+    fixButton("Refresh", { "data-action": name === "Appwrite" ? "refreshAppwrite" : "refreshGithub" }),
   );
   return section;
 }
@@ -212,15 +238,6 @@ function scanRow(found: boolean, title: string, details: string[]): HTMLElement 
 
 function renderProject(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
-  if (session.form.intent !== "add") {
-    section.append(el("h2", { text: "How do you want to start?" }));
-    section.append(radios("source", [
-      ["scratch", "Create from scratch"],
-      ["appwrite", "Create from an existing Appwrite project (pulls its sites and functions)"],
-      ["git", "Create from a Git repository (scanned for an Appwrite project)"],
-      ["import", "Add a folder on this computer that already is a project"],
-    ], session.form.intent === "import" ? "import" : session.form.source));
-  }
   if (session.form.intent === "import") {
     const folder = textInput("rootFolder", session.form.rootFolder);
     const browse = el("button", { className: "secondary", text: "Choose folder", attrs: { type: "button", "data-action": "pickFolder" } });
@@ -261,32 +278,27 @@ function renderProject(session: WizardSession): HTMLElement {
     name.readOnly = true;
   }
   section.append(nameField);
-  if (session.form.intent === "create" && session.form.source === "appwrite") {
-    section.append(el("h2", { text: "Create a GitHub repository for it?" }));
-    section.append(radios("useGit", [
-      ["no", "No"],
-      ["yes", "Yes, create a new repository and push the pulled project"],
-    ], session.form.useGit ? "yes" : "no"));
-  }
   if (session.form.intent === "create" && session.form.source === "scratch") {
-    section.append(el("h2", { text: "Connect Appwrite?" }));
-    section.append(radios("useAppwrite", [
-      ["no", "No"],
-      ["yes", "Yes, create or connect"],
-    ], session.form.useAppwrite ? "yes" : "no"));
-    section.append(el("h2", { text: "Connect a Git repository?" }));
-    section.append(radios("useGit", [
-      ["no", "No"],
-      ["yes", "Yes, create or clone"],
-    ], session.form.useGit ? "yes" : "no"));
+    section.append(el("div", { className: "toggles" },
+      toggle("useAppwrite", "Add Appwrite", session.form.useAppwrite),
+      toggle("useGit", "Add GitHub", session.form.useGit)));
   }
   return section;
+}
+
+function toggle(name: string, label: string, on: boolean): HTMLElement {
+  const input = el("input", { attrs: { type: "checkbox", role: "switch", "data-field": name } });
+  input.checked = on;
+  return el("label", { className: "toggle" }, input, el("span", { className: "track" }), el("span", { text: label }));
 }
 
 function renderAppwrite(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
   section.append(el("h2", { text: "Appwrite-project" }));
   const fromAppwrite = session.form.source === "appwrite";
+  if (!appwriteReady(session)) {
+    return withSignInRequired(section, "Appwrite");
+  }
   if (!fromAppwrite) {
     section.append(radios("appwriteMode", [
       ["new", "New Appwrite project"],
@@ -317,6 +329,19 @@ function renderAppwrite(session: WizardSession): HTMLElement {
 function renderGit(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
   section.append(el("h2", { text: "Git-repository" }));
+  if (session.form.source === "appwrite") {
+    section.append(el("h2", { text: "Create a GitHub repository for it?" }));
+    section.append(radios("useGit", [
+      ["no", "No"],
+      ["yes", "Yes, create a new repository and push the pulled project"],
+    ], session.form.useGit ? "yes" : "no"));
+    if (!session.form.useGit) {
+      return section;
+    }
+  }
+  if (!githubReady(session)) {
+    return withSignInRequired(section, "GitHub");
+  }
   const fixedMode = session.form.source !== "scratch";
   const mode = session.form.source === "git" ? "clone" : session.form.source === "appwrite" ? "new" : session.form.gitMode;
   if (!fixedMode) {

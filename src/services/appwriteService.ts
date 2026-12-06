@@ -104,6 +104,12 @@ export async function switchSession(endpoint: string, email: string, signal?: Ab
   await runCommand("appwrite", ["login", "--switch", "--endpoint", endpoint, "--email", email], { signal });
 }
 
+/** Signs one account out of the CLI: it becomes the active session first, because `appwrite logout` removes the active one. */
+export async function logoutSession(endpoint: string, email: string, signal?: AbortSignal): Promise<void> {
+  await switchSession(endpoint, email, signal).catch(() => undefined);
+  await runCommand("appwrite", ["logout", "--force"], { signal });
+}
+
 export async function createAppwriteProject(
   projectName: string,
   projectId: string,

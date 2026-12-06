@@ -1,9 +1,9 @@
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { CreateProjectRequest, HostToWebview, ProgressStepId, SavedConnection, WebviewToHost, WizardPreset } from "../protocol.js";
-import { loadAppwriteSnapshot, switchSession } from "../services/appwriteService.js";
+import { loadAppwriteSnapshot, logoutSession, switchSession } from "../services/appwriteService.js";
 import { formatCommandError, ProjectCreateError } from "../services/errors.js";
-import { loadGithubSnapshot, scanRemoteRepository, switchGithubLogin } from "../services/gitService.js";
+import { loadGithubSnapshot, logoutGithubLogin, scanRemoteRepository, switchGithubLogin } from "../services/gitService.js";
 import { createProject } from "../services/projectCreator.js";
 import { parseCreateRequest } from "../services/requestParser.js";
 import { loadTemplateCatalog } from "../services/templateCatalog.js";
@@ -25,14 +25,26 @@ const INCOMING_TYPES = new Set([
   "refreshAppwrite",
   "refreshGithub",
   "login",
+  "openAccounts",
   "fix",
   "create",
   "cancel",
 ]);
 
-export interface WizardHost {
+/** What the sign-in and account switching need from their host: the wizard or the Accounts view. */
+export interface AccountsHost {
   post(message: HostToWebview): void;
   output: { appendLine(value: string): void };
+  openExternal(url: string): void;
+  runInTerminal(title: string, command: string, onClosed: () => void): void;
+  listConnections(): Promise<SavedConnection[]>;
+  getSavedPassword(id: string): Promise<string | undefined>;
+  saveLogin(details: { endpoint: string; email: string; mfa: string; selfSigned: boolean }, password: string | undefined): Promise<void>;
+  forgetLogin(id: string): Promise<void>;
+  confirm(message: string, action: string): Promise<boolean>;
+}
+
+export interface WizardHost extends AccountsHost {
   getExtensionPath(): string;
   getLastRootFolder(): string;
   rememberRootFolder(rootFolder: string): Promise<void>;
@@ -50,13 +62,7 @@ export interface WizardHost {
   cancelCreate(): void;
   pickFolder(): Promise<string | undefined>;
   openProject(projectPath: string): Promise<void>;
-  runInTerminal(title: string, command: string, onClosed: () => void): void;
-  openExternal(url: string): void;
-  confirm(message: string, action: string): Promise<boolean>;
-  listConnections(): Promise<SavedConnection[]>;
-  getSavedPassword(id: string): Promise<string | undefined>;
-  saveLogin(details: { endpoint: string; email: string; mfa: string; selfSigned: boolean }, password: string | undefined): Promise<void>;
-  forgetLogin(id: string): Promise<void>;
+  openAccounts(): void;
 }
 
 export async function handleWizardMessage(host: WizardHost, message: unknown): Promise<void> {
@@ -98,6 +104,9 @@ export async function handleWizardMessage(host: WizardHost, message: unknown): P
     case "fix":
       await runFix(host, message);
       return;
+    case "openAccounts":
+      host.openAccounts();
+      return;
     case "cancel":
       host.cancelCreate();
       return;
@@ -114,7 +123,7 @@ const logins = new Map<LoginProvider, { abort: AbortController; url: string }>()
 type LoginCredentialsInput = Extract<WebviewToHost, { type: "login" }>["credentials"];
 type LoginAccountInput = Extract<WebviewToHost, { type: "login" }>["account"];
 
-async function refreshProvider(host: WizardHost, provider: LoginProvider): Promise<void> {
+async function refreshProvider(host: AccountsHost, provider: LoginProvider): Promise<void> {
   if (provider === "appwrite") {
     host.post({ type: "appwrite", payload: await loadAppwriteSnapshot() });
     host.post({ type: "catalog", payload: await loadTemplateCatalog() });
@@ -123,14 +132,14 @@ async function refreshProvider(host: WizardHost, provider: LoginProvider): Promi
   }
 }
 
-async function sendConnections(host: WizardHost): Promise<void> {
+async function sendConnections(host: AccountsHost): Promise<void> {
   host.post({ type: "savedConnections", payload: await host.listConnections() });
 }
 
 async function handleLogin(
-  host: WizardHost,
+  host: AccountsHost,
   provider: LoginProvider,
-  action: "start" | "cancel" | "open" | "forget" | "switch",
+  action: "start" | "cancel" | "open" | "forget" | "switch" | "logout",
   raw?: LoginCredentialsInput,
   account?: LoginAccountInput,
 ): Promise<void> {
@@ -154,6 +163,10 @@ async function handleLogin(
   }
   if (action === "switch") {
     await switchAccount(host, provider, account);
+    return;
+  }
+  if (action === "logout") {
+    await logoutAccount(host, provider, account);
     return;
   }
   let credentials: AppwriteCredentials | undefined;
@@ -218,7 +231,29 @@ async function handleLogin(
 }
 
 /** Makes another signed-in account the active one. A dead Appwrite session is renewed with the saved password when there is one. */
-async function switchAccount(host: WizardHost, provider: LoginProvider, account?: LoginAccountInput): Promise<void> {
+async function logoutAccount(host: AccountsHost, provider: LoginProvider, account?: LoginAccountInput): Promise<void> {
+  const name = provider === "github" ? account?.login ?? "" : account?.email || account?.endpoint || "";
+  if (!name) {
+    return;
+  }
+  const label = provider === "github" ? "GitHub" : "Appwrite";
+  if (!(await host.confirm(`Sign ${name} out of the ${label} CLI?`, "Sign out"))) {
+    return;
+  }
+  try {
+    if (provider === "github") {
+      await logoutGithubLogin(account?.login ?? "");
+    } else {
+      await logoutSession(account?.endpoint ?? "", account?.email ?? "");
+    }
+    host.post({ type: "login", provider, status: "idle" });
+    await refreshProvider(host, provider);
+  } catch (error) {
+    host.post({ type: "login", provider, status: "error", message: error instanceof Error ? error.message : "Signing out failed." });
+  }
+}
+
+async function switchAccount(host: AccountsHost, provider: LoginProvider, account?: LoginAccountInput): Promise<void> {
   try {
     if (provider === "github") {
       if (!account?.login) {
@@ -254,7 +289,7 @@ async function switchAccount(host: WizardHost, provider: LoginProvider, account?
   }
 }
 
-async function runFix(host: WizardHost, message: Extract<WebviewToHost, { type: "fix" }>): Promise<void> {
+async function runFix(host: AccountsHost, message: Extract<WebviewToHost, { type: "fix" }>): Promise<void> {
   if (message.fix === "createRoot") {
     const root = (message.rootFolder ?? "").trim();
     if (!root || !path.isAbsolute(root)) {
@@ -300,6 +335,35 @@ async function runFix(host: WizardHost, message: Extract<WebviewToHost, { type: 
   host.runInTerminal(action.title, action.command, () => {
     void refresh();
   });
+}
+
+/** Messages of the Accounts view, which has no wizard around it. */
+export async function handleAccountsMessage(host: AccountsHost, message: unknown): Promise<void> {
+  if (!message || typeof message !== "object") {
+    return;
+  }
+  const incoming = message as WebviewToHost;
+  switch (incoming.type) {
+    case "ready":
+      host.post({ type: "savedConnections", payload: await host.listConnections() });
+      host.post({ type: "github", payload: await loadGithubSnapshot() });
+      host.post({ type: "appwrite", payload: await loadAppwriteSnapshot() });
+      return;
+    case "refreshAppwrite":
+      host.post({ type: "appwrite", payload: await loadAppwriteSnapshot() });
+      return;
+    case "refreshGithub":
+      host.post({ type: "github", payload: await loadGithubSnapshot() });
+      return;
+    case "login":
+      await handleLogin(host, incoming.provider, incoming.action, incoming.credentials, incoming.account);
+      return;
+    case "fix":
+      await runFix(host, incoming);
+      return;
+    default:
+      return;
+  }
 }
 
 async function sendInit(host: WizardHost): Promise<void> {

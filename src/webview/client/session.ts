@@ -10,7 +10,6 @@ import {
   type ProgressStepId,
   type ResourceSetup,
   type TemplateCatalog,
-  type WizardPreset,
 } from "../../protocol.js";
 
 export type AppwriteMode = "new" | "existing";
@@ -143,6 +142,8 @@ export interface WizardSession {
   /** Paths of the found projects that are ticked. */
   selected: string[];
   importState: { status: "idle" | "busy" | "done" | "error"; message: string };
+  /** Whether a way to start was picked on the first screen. */
+  startChosen: boolean;
   /** Whether the sign-in panel of an account is open. */
   loginOpen: Record<"appwrite" | "github", boolean>;
   /** Self-hosted Appwrite connections saved on the host. */
@@ -194,7 +195,7 @@ export function emptyForm(): FormState {
     appwriteProjectId: "",
     appwriteNameTouched: false,
     appwriteIdTouched: false,
-    useGit: true,
+    useGit: false,
     pushResources: false,
     siteEnabled: false,
     siteMethod: "template",
@@ -279,21 +280,10 @@ export function createSession(form: FormState): WizardSession {
     found: null,
     selected: [],
     importState: { status: "idle", message: "" },
+    startChosen: false,
     loginOpen: { appwrite: false, github: false },
     connections: [],
     loginForm: emptyLoginForm(),
     userPassword: "",
-  };
-}
-
-export function emptyPreset(): WizardPreset {
-  return {
-    intent: "create",
-    addKind: "site",
-    rootFolder: "",
-    projectName: "",
-    projectId: "",
-    endpoint: "",
-    organizationId: "",
   };
 }

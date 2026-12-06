@@ -20,6 +20,9 @@ export const FILTER_LABELS: Record<ProjectFilter, string> = {
 };
 
 const FILTER_STATE_KEY = "projectCreator.projectFilter";
+const FAVOURITES_KEY = "projectCreator.favouriteProjects";
+const ARCHIVED_KEY = "projectCreator.archivedProjects";
+const EXCLUDED_KEY = "projectCreator.excludedFromScans";
 
 export interface ProjectKinds {
   git: boolean;
@@ -47,6 +50,41 @@ export class CreatedProjectStore {
     await this.context.globalState.update(CREATED_PROJECTS_STATE_KEY, upsertProject(this.list(), project));
   }
 
+  private paths(key: string): string[] {
+    const value = this.context.globalState.get<unknown>(key);
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  }
+
+  private async setMember(key: string, projectPath: string, member: boolean): Promise<void> {
+    const rest = this.paths(key).filter((item) => item !== projectPath);
+    await this.context.globalState.update(key, member ? [...rest, projectPath] : rest);
+  }
+
+  favourites(): string[] {
+    return this.paths(FAVOURITES_KEY);
+  }
+
+  archived(): string[] {
+    return this.paths(ARCHIVED_KEY);
+  }
+
+  /** Folders the user asked to leave out of later scans. */
+  excluded(): string[] {
+    return this.paths(EXCLUDED_KEY);
+  }
+
+  setFavourite(projectPath: string, on: boolean): Promise<void> {
+    return this.setMember(FAVOURITES_KEY, projectPath, on);
+  }
+
+  setArchived(projectPath: string, on: boolean): Promise<void> {
+    return this.setMember(ARCHIVED_KEY, projectPath, on);
+  }
+
+  setExcluded(projectPath: string, on: boolean): Promise<void> {
+    return this.setMember(EXCLUDED_KEY, projectPath, on);
+  }
+
   getFilter(): ProjectFilter {
     const value = this.context.globalState.get<string>(FILTER_STATE_KEY);
     return value === "git" || value === "appwrite" ? value : "all";
@@ -57,6 +95,8 @@ export class CreatedProjectStore {
   }
 
   async remove(projectPath: string): Promise<void> {
+    await this.setMember(FAVOURITES_KEY, projectPath, false);
+    await this.setMember(ARCHIVED_KEY, projectPath, false);
     await this.context.globalState.update(CREATED_PROJECTS_STATE_KEY, removeProject(this.list(), projectPath));
   }
 }

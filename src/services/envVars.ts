@@ -26,6 +26,8 @@ export interface RemoteVariable {
 export interface EnvFileInfo {
   name: EnvFileName;
   keys: number;
+  /** The variable names in the file, in file order. Values are never returned. */
+  names: string[];
 }
 
 export function isEnvFileName(value: unknown): value is EnvFileName {
@@ -153,10 +155,33 @@ export async function readEnvFiles(directory: string): Promise<EnvFileInfo[]> {
     const file = path.join(directory, name);
     if (await stat(file).then((info) => info.isFile(), () => false)) {
       const text = await readFile(file, "utf8").catch(() => "");
-      found.push({ name, keys: parseEnv(text).size });
+      const names = [...parseEnv(text).keys()];
+      found.push({ name, keys: names.length, names });
     }
   }
   return found;
+}
+
+export type EnvState = "new" | "differs" | "same" | "secret";
+
+/**
+ * How each local key relates to Appwrite and the other way round, for the two columns.
+ * Local: "new" is only local. Remote: "new" is only in Appwrite. A secret cannot be compared, so it is its own state.
+ */
+export function compareEnv(local: Map<string, string>, remote: RemoteVariable[]): { local: Record<string, EnvState>; remote: Array<{ key: string; state: EnvState }> } {
+  const byKey = new Map(remote.map((item) => [item.key, item]));
+  const localStates: Record<string, EnvState> = {};
+  for (const [key, value] of local) {
+    const known = byKey.get(key);
+    localStates[key] = !known ? "new" : known.secret ? "secret" : known.value === value ? "same" : "differs";
+  }
+  return {
+    local: localStates,
+    remote: remote.map((item) => ({
+      key: item.key,
+      state: !local.has(item.key) ? (item.secret ? "secret" : "new") : item.secret ? "secret" : local.get(item.key) === item.value ? "same" : "differs",
+    })),
+  };
 }
 
 function scopeArgs(scope: EnvScope): { base: string[]; idFlag: string[] } {

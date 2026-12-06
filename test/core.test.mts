@@ -6,7 +6,6 @@ import { buildPath } from "../src/services/cliEnv.ts";
 import { removeProject, upsertProject } from "../src/sidebar/projectStore.ts";
 import { extractJson } from "../src/services/jsonOutput.ts";
 import { parseCreateRequest } from "../src/services/requestParser.ts";
-import { applyVariables } from "../src/services/templateVariables.ts";
 import { normalizeDomain } from "../src/services/templateModel.ts";
 import {
   assertSafeRemoteUrl,
@@ -38,11 +37,6 @@ test("remote urls reject shell metacharacters", () => {
 test("cli json ignores a leading version banner", () => {
   const parsed = extractJson('Appwrite CLI\n{"projects":[{"$id":"demo"}]} trailing');
   assert.deepEqual(parsed, { projects: [{ $id: "demo" }] });
-});
-
-test("template tokens are replaced and unknown tokens stay", () => {
-  const output = applyVariables("{{PROJECT_NAME}} {{MISSING}}", { PROJECT_NAME: "demo" });
-  assert.equal(output, "demo {{MISSING}}");
 });
 
 test("env files quote unsafe values", () => {

@@ -27,6 +27,15 @@ export function appwriteConsoleUrl(endpoint: string, projectId: string): string 
   return `${consoleOrigin(endpoint)}/projects/${id}`;
 }
 
+/** The page of one site or function in the Appwrite console. */
+export function appwriteResourceUrl(endpoint: string, projectId: string, group: "sites" | "functions", id: string): string {
+  const base = appwriteConsoleUrl(endpoint, projectId);
+  if (!base || !APPWRITE_PROJECT_ID.test(id.trim())) {
+    return "";
+  }
+  return `${base}/${group}/${group === "sites" ? "site" : "function"}-${id.trim()}`;
+}
+
 function consoleOrigin(endpoint: string): string {
   const trimmed = endpoint.trim();
   if (!trimmed) {

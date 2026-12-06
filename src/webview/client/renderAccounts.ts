@@ -1,20 +1,18 @@
 import type { AppwriteSession, GithubLogin } from "../../protocol.js";
 import { banner, el, field, fixButton } from "./dom.js";
 import type { LoginState, WizardSession } from "./session.js";
-import { usesAppwrite, usesGit } from "./wizardSteps.js";
 
 type Cli = "appwrite" | "github";
 
-/** The Accounts step: always shows which account each CLI is signed in with, and lets the user switch or sign in. */
+/** The Accounts view: which account each CLI is signed in with, with switching and signing in. */
 export function renderAccounts(session: WizardSession): HTMLElement {
   const section = el("section", { className: "section" });
-  section.append(el("p", { className: "hint", text: "Everything this wizard creates uses the accounts below. Check them, switch, or sign in to another one." }));
-  if (usesAppwrite(session)) {
-    section.append(renderAppwriteCard(session));
-  }
-  if (usesGit(session)) {
-    section.append(renderGithubCard(session));
-  }
+  section.append(
+    el("h1", { text: "Accounts" }),
+    el("p", { className: "hint", text: "The wizard, the project details and the change alerts use the accounts below. Check them, switch, or sign in to another one." }),
+    renderGithubCard(session),
+    renderAppwriteCard(session),
+  );
   return section;
 }
 
@@ -45,8 +43,17 @@ function renderGithubCard(session: WizardSession): HTMLElement {
   box.append(github.loggedIn
     ? banner(active ? `Signed in to github.com as ${active}.` : "Signed in to github.com.", "info")
     : banner(github.message || "Not signed in to GitHub.", "error"));
+  const current = github.logins.find((item) => item.active);
+  if (current) {
+    box.append(accountRow(`${githubLabel(current)} · active`, undefined, undefined, { "data-action": "logout", "data-fix": "github", "data-login": current.login }));
+  }
   const others = github.logins.filter((item) => !item.active);
-  box.append(...others.map((item) => accountRow(githubLabel(item), { "data-action": "switch", "data-fix": "github", "data-login": item.login })));
+  box.append(...others.map((item) => accountRow(
+    githubLabel(item),
+    { "data-action": "switch", "data-fix": "github", "data-login": item.login },
+    undefined,
+    { "data-action": "logout", "data-fix": "github", "data-login": item.login },
+  )));
   return appendLoginActions(session, box, "github", github.loggedIn);
 }
 
@@ -66,14 +73,23 @@ function renderAppwriteCard(session: WizardSession): HTMLElement {
   } else {
     box.append(banner(appwrite.message || "Not signed in to Appwrite.", "error"));
   }
+  const active = appwrite.sessions.find((item) => item.active);
+  if (appwrite.loggedIn && active) {
+    box.append(accountRow(`${active.email || "account"} · ${active.endpoint} · active`, undefined, undefined, {
+      "data-action": "logout", "data-fix": "appwrite", "data-endpoint": active.endpoint, "data-email": active.email,
+    }));
+  }
   const others = otherAppwriteAccounts(session);
   if (others.length > 0) {
     box.append(el("h4", { text: "Switch to" }));
     for (const item of others) {
       const attrs: Record<string, string> = { "data-action": "switch", "data-fix": "appwrite", "data-endpoint": item.endpoint, "data-email": item.email };
       const saved = session.connections.some((connection) => connection.endpoint === item.endpoint && connection.email === item.email);
+      const live = appwrite.sessions.some((entry) => entry.endpoint === item.endpoint && entry.email === item.email);
       box.append(accountRow(`${item.email || "account"} · ${item.endpoint}${saved ? " · saved" : ""}`, attrs, saved ? {
         "data-action": "forgetConnection", "data-endpoint": item.endpoint, "data-email": item.email,
+      } : undefined, live ? {
+        "data-action": "logout", "data-fix": "appwrite", "data-endpoint": item.endpoint, "data-email": item.email,
       } : undefined));
     }
   }
@@ -99,10 +115,21 @@ function otherAppwriteAccounts(session: WizardSession): AppwriteSession[] {
   return result;
 }
 
-function accountRow(label: string, switchAttrs: Record<string, string>, forgetAttrs?: Record<string, string>): HTMLElement {
-  const row = el("div", { className: "account-row" }, el("span", { className: "account-label", text: label }), fixButton("Switch", switchAttrs));
+function accountRow(
+  label: string,
+  switchAttrs?: Record<string, string>,
+  forgetAttrs?: Record<string, string>,
+  logoutAttrs?: Record<string, string>,
+): HTMLElement {
+  const row = el("div", { className: "account-row" }, el("span", { className: "account-label", text: label }));
+  if (switchAttrs) {
+    row.append(fixButton("Switch", switchAttrs));
+  }
   if (forgetAttrs) {
     row.append(fixButton("Forget", forgetAttrs));
+  }
+  if (logoutAttrs) {
+    row.append(fixButton("Sign out", logoutAttrs));
   }
   return row;
 }

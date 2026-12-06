@@ -1,5 +1,6 @@
 import type { HostToWebview, ProgressStepId, SavedConnection } from "../../protocol.js";
 import { slugifyName } from "../../services/templateModel.js";
+import { renderAccounts } from "./renderAccounts.js";
 import { renderForm, selectedProject } from "./renderForm.js";
 import { stepReason, wizardScreens } from "./wizardSteps.js";
 import { renderProgress } from "./renderProgress.js";
@@ -31,6 +32,7 @@ if (!app) {
   throw new Error("Wizard root is missing.");
 }
 
+const accountsMode = document.body.dataset.mode === "accounts";
 const session = createSession(readSavedForm());
 const root = app;
 
@@ -65,6 +67,12 @@ paint();
 vscode.postMessage({ type: "ready" });
 
 function paint(): void {
+  if (accountsMode) {
+    const focus = document.activeElement instanceof HTMLElement ? document.activeElement.id : "";
+    root.replaceChildren(renderAccounts(session));
+    restoreFocus(focus, document.activeElement instanceof HTMLInputElement ? document.activeElement.selectionStart : null);
+    return;
+  }
   const screens = wizardScreens(session);
   if (session.screenIndex >= screens.length) {
     session.screenIndex = Math.max(0, screens.length - 1);
@@ -98,6 +106,15 @@ function handleAction(action: string, fix = "", data: DOMStringMap = {}): void {
     });
     return;
   }
+  if (action === "logout") {
+    vscode.postMessage({
+      type: "login",
+      provider: fix === "github" ? "github" : "appwrite",
+      action: "logout",
+      account: { login: data.login ?? "", endpoint: data.endpoint ?? "", email: data.email ?? "" },
+    });
+    return;
+  }
   if (action === "forgetConnection") {
     vscode.postMessage({ type: "login", provider: "appwrite", action: "forget", account: { endpoint: data.endpoint ?? "", email: data.email ?? "" } });
     return;
@@ -108,12 +125,12 @@ function handleAction(action: string, fix = "", data: DOMStringMap = {}): void {
     paint();
     return;
   }
-  if (action === "goAccounts") {
-    const index = wizardScreens(session).indexOf("accounts");
-    if (index >= 0) {
-      session.screenIndex = index;
-      paint();
-    }
+  if (action === "startChoice") {
+    chooseStart(data.value ?? "");
+    return;
+  }
+  if (action === "openAccounts") {
+    vscode.postMessage({ type: "openAccounts" });
     return;
   }
   if (action === "fixName") {
@@ -157,7 +174,7 @@ function handleAction(action: string, fix = "", data: DOMStringMap = {}): void {
       session.selected = [];
       session.importState = { status: "idle", message: "" };
       vscode.postMessage({ type: "scanFolders", path: session.form.rootFolder.trim() });
-      session.screenIndex = 1;
+      session.screenIndex = Math.max(0, wizardScreens(session).indexOf("scan"));
       paint();
     }
     return;
@@ -186,13 +203,38 @@ function handleAction(action: string, fix = "", data: DOMStringMap = {}): void {
   }
 }
 
+function chooseStart(value: string): void {
+  if (value !== "scratch" && value !== "appwrite" && value !== "git" && value !== "import") {
+    return;
+  }
+  session.form.intent = value === "import" ? "import" : "create";
+  if (value !== "import") {
+    session.form.source = value;
+  }
+  if (value === "appwrite") {
+    session.form.appwriteMode = "existing";
+    session.form.gitMode = "new";
+    session.form.useGit = false;
+  }
+  if (value === "git") {
+    session.form.gitMode = "clone";
+  }
+  session.startChosen = true;
+  session.importMode = "single";
+  session.importState = { status: "idle", message: "" };
+  session.screenIndex = Math.max(0, wizardScreens(session).indexOf("project"));
+  scheduleValidation();
+  scheduleRepoScan();
+  paint();
+}
+
 function moveStep(direction: number): void {
   const screens = wizardScreens(session);
   const nextIndex = session.screenIndex + direction;
   if (direction > 0 && session.blockReason) {
     return;
   }
-  if (direction > 0 && session.form.intent === "import" && session.screenIndex === 0) {
+  if (direction > 0 && session.form.intent === "import" && wizardScreens(session)[session.screenIndex] === "project") {
     session.importMode = "single";
   }
   if (nextIndex < 0 || nextIndex >= screens.length) {
@@ -236,6 +278,10 @@ function updateFromControl(target: EventTarget | null): void {
   }
   if (fieldName.startsWith("login")) {
     assignLoginField(fieldName, target);
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.type === "checkbox" && (fieldName === "useAppwrite" || fieldName === "useGit")) {
+    assignMode(fieldName, target.checked ? "yes" : "no");
     return;
   }
   if (target instanceof HTMLInputElement && target.type === "radio") {
@@ -293,24 +339,6 @@ function assignMode(fieldName: string, value: string): void {
     session.screenIndex = 0;
     session.importState = { status: "idle", message: "" };
     scheduleValidation();
-  }
-  if (fieldName === "source" && (value === "scratch" || value === "appwrite" || value === "git" || value === "import")) {
-    session.form.intent = value === "import" ? "import" : "create";
-    if (value !== "import") {
-      session.form.source = value;
-    }
-    if (value === "appwrite") {
-      session.form.appwriteMode = "existing";
-      session.form.gitMode = "new";
-      session.form.useGit = false;
-    }
-    if (value === "git") {
-      session.form.gitMode = "clone";
-    }
-    session.screenIndex = 0;
-    session.importState = { status: "idle", message: "" };
-    scheduleValidation();
-    scheduleRepoScan();
   }
   if (fieldName === "useAppwrite") {
     session.form.useAppwrite = value === "yes";
@@ -546,7 +574,7 @@ function scheduleValidation(): void {
       projectName: session.form.projectName,
       intent: session.form.intent,
     });
-    if (session.form.intent === "import" && session.importMode === "scan" && session.screenIndex > 0 && session.form.rootFolder.trim()) {
+    if (session.form.intent === "import" && session.importMode === "scan" && wizardScreens(session)[session.screenIndex] === "scan" && session.form.rootFolder.trim()) {
       vscode.postMessage({ type: "scanFolders", path: session.form.rootFolder.trim() });
     } else if (session.form.intent === "import" && session.form.rootFolder.trim()) {
       vscode.postMessage({ type: "scanFolder", path: session.form.rootFolder.trim() });

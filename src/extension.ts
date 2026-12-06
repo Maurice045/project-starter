@@ -6,6 +6,8 @@ import { deleteResource, type DeleteScope } from "./services/resourceDelete.js";
 import { formatCommandError } from "./services/errors.js";
 import { DetailsPanel } from "./details/detailsPanel.js";
 import { CreatedProjectStore, CreatedProjectsTree, FILTER_LABELS, GroupNode, type ProjectFilter, PROJECTS_VIEW_ID, ProjectNode, ResourceNode } from "./sidebar/projectTree.js";
+import { DashboardPanel } from "./dashboard/dashboardPanel.js";
+import { AccountsPanel } from "./webview/accountsPanel.js";
 import { ChangeMonitor } from "./monitor/changeMonitor.js";
 import { ProjectWizardPanel } from "./webview/panel.js";
 
@@ -16,6 +18,17 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(output, projectsTree);
   const view = vscode.window.createTreeView(PROJECTS_VIEW_ID, { treeDataProvider: projectsTree });
   context.subscriptions.push(view);
+  context.subscriptions.push(projectsTree.onDidChangeTreeData(() => DashboardPanel.refresh()));
+  // Opening the extension (its icon in the activity bar) opens the dashboard tab too.
+  const openDashboardWithSidebar = (): boolean => vscode.workspace.getConfiguration("projectCreator.dashboard").get<boolean>("openWithSidebar", true);
+  context.subscriptions.push(view.onDidChangeVisibility((event) => {
+    if (event.visible && openDashboardWithSidebar()) {
+      DashboardPanel.show(context, store, false);
+    }
+  }));
+  if (view.visible && openDashboardWithSidebar()) {
+    DashboardPanel.show(context, store, false);
+  }
   projectsTree.onSummary = ({ shown, total, filter }) => {
     view.description = filter === "all" ? `${total} project(s)` : `${FILTER_LABELS[filter]}: ${shown} of ${total}`;
     void vscode.commands.executeCommand("setContext", "projectCreator.filterActive", filter !== "all");
@@ -74,6 +87,8 @@ export function activate(context: vscode.ExtensionContext): void {
         projectsTree.refresh();
       }
     }),
+    vscode.commands.registerCommand("projectCreator.openDashboard", () => DashboardPanel.show(context, store)),
+    vscode.commands.registerCommand("projectCreator.openAccounts", () => AccountsPanel.show(context, output)),
     vscode.commands.registerCommand("projectCreator.checkForChanges", () => monitor.runNow(true)),
     vscode.commands.registerCommand("projectCreator.refreshProjects", () => {
       projectsTree.refresh();

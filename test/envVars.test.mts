@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeEnvText, parseEnv, planPull, planPush } from "../src/services/envVars.ts";
+import { compareEnv, mergeEnvText, parseEnv, planPull, planPush } from "../src/services/envVars.ts";
 
 test("env files are read with comments, export and quotes", () => {
   const values = parseEnv('# note\nA=1\nexport B="two words"\nC=\'x # y\'\nD=plain # comment\nE="line\\nbreak"\nbroken\n');
@@ -41,4 +41,19 @@ test("merging keeps comments and other keys, changes in place and appends new ke
   const merged = mergeEnvText("# keep\nA=old\nKEEP=1\n", new Map([["A", "new value"], ["B", "2"]]));
   assert.equal(merged, '# keep\nA="new value"\nKEEP=1\nB=2\n');
   assert.equal(mergeEnvText("", new Map([["X", "1"]])), "X=1\n");
+});
+
+test("the two columns know which keys exist on one side, differ or match", () => {
+  const states = compareEnv(
+    new Map([["ONLY_LOCAL", "1"], ["SAME", "a"], ["DIFF", "b"], ["SEC", "s"]]),
+    [
+      { id: "1", key: "SAME", value: "a", secret: false },
+      { id: "2", key: "DIFF", value: "x", secret: false },
+      { id: "3", key: "SEC", value: "", secret: true },
+      { id: "4", key: "ONLY_REMOTE", value: "r", secret: false },
+      { id: "5", key: "ONLY_REMOTE_SECRET", value: "", secret: true },
+    ],
+  );
+  assert.deepEqual(states.local, { ONLY_LOCAL: "new", SAME: "same", DIFF: "differs", SEC: "secret" });
+  assert.deepEqual(states.remote.map((item) => item.state), ["same", "differs", "secret", "new", "secret"]);
 });

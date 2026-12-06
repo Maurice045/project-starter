@@ -1,4 +1,4 @@
-import type { ResourceSelection, ResourceSetup, WizardPreset } from "../../protocol.js";
+import type { ResourceSelection, WizardPreset } from "../../protocol.js";
 import {
   functionFrameworks,
   functionTemplatesForFramework,
@@ -247,8 +247,4 @@ export function resourceBlockReason(state: WizardSession, kind: "site" | "functi
     return `Enter a Git URL for the ${kind}.`;
   }
   return "";
-}
-
-export function isResourceSetup(value: string | undefined): value is ResourceSetup {
-  return value === "skip" || value === "template" || value === "empty" || value === "git";
 }

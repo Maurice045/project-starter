@@ -106,8 +106,6 @@ export interface ScaffoldSelection {
   function: ResourceSelection;
 }
 
-export type WizardScreenName = "accounts" | "scan" | "project" | "appwrite" | "site" | "function" | "user" | "git" | "push";
-
 export interface WizardPreset {
   intent: "create" | "add";
   addKind: "site" | "function";
@@ -312,13 +310,14 @@ export type WebviewToHost =
   | {
     type: "login";
     provider: "appwrite" | "github";
-    action: "start" | "cancel" | "open" | "forget" | "switch";
+    action: "start" | "cancel" | "open" | "forget" | "switch" | "logout";
     credentials?: { target: "cloud" | "selfhosted"; endpoint: string; email: string; password: string; mfa: string; code: string; selfSigned: boolean; remember: boolean };
-    /** The account to switch to (`switch`), or the saved connection to remove (`forget`, by endpoint and email). */
+    /** The account to switch to (`switch`) or sign out (`logout`), or the saved connection to remove (`forget`, by endpoint and email). */
     account?: { login?: string; endpoint?: string; email?: string };
   }
   | { type: "fix"; fix: "appwriteInstall" | "appwriteLogin" | "githubInstall" | "githubLogin" | "createRoot" | "freeName"; rootFolder?: string; projectName?: string }
   | { type: "create"; payload: CreateProjectRequest }
+  | { type: "openAccounts" }
   | { type: "cancel" };
 
 export const NAME_MESSAGES: Record<NameValidationCode, string> = {

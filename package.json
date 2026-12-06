@@ -2,7 +2,7 @@
   "name": "project-starter",
   "displayName": "Project Starter: for Appwrite & Github Projects",
   "description": "A project starter to quickly create, connect, or manage projects. Create or connect Appwrite projects, sites, and functions. Load Appwrite and GitHub setups from catalog templates and GitHub repositories, without the use of annoying terminal commands.",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "publisher": "code045",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -33,6 +33,18 @@
         "title": "New project",
         "category": "Project Starter",
         "icon": "$(add)"
+      },
+      {
+        "command": "projectCreator.openDashboard",
+        "title": "Open dashboard",
+        "category": "Project Starter",
+        "icon": "$(home)"
+      },
+      {
+        "command": "projectCreator.openAccounts",
+        "title": "Accounts",
+        "category": "Project Starter",
+        "icon": "$(account)"
       },
       {
         "command": "projectCreator.checkForChanges",
@@ -104,6 +116,11 @@
     "configuration": {
       "title": "Project Starter",
       "properties": {
+        "projectCreator.dashboard.openWithSidebar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open the Project Starter dashboard tab when the extension's sidebar is opened."
+        },
         "projectCreator.alerts.config.enabled": {
           "type": "boolean",
           "default": false,
@@ -156,22 +173,27 @@
         {
           "command": "projectCreator.open",
           "when": "view == projectCreator.projects && projectCreator.hasProjects",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "projectCreator.openAccounts",
+          "when": "view == projectCreator.projects",
+          "group": "navigation@2"
         },
         {
           "command": "projectCreator.checkForChanges",
           "when": "view == projectCreator.projects && projectCreator.hasProjects",
-          "group": "navigation"
+          "group": "navigation@3"
         },
         {
           "command": "projectCreator.filterProjects",
           "when": "view == projectCreator.projects && projectCreator.hasProjects",
-          "group": "navigation"
+          "group": "navigation@4"
         },
         {
           "command": "projectCreator.refreshProjects",
           "when": "view == projectCreator.projects",
-          "group": "navigation"
+          "group": "navigation@5"
         }
       ],
       "view/item/context": [

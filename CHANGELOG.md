@@ -2,6 +2,26 @@
 
 All notable changes to **Project Starter: for Appwrite & Github Projects**.
 
+## 3.1.0 — 2026-12-06
+
+### Added
+
+- **Dashboard tab** that opens with the extension: your projects as a list or a grid with the Git and Appwrite pills next to the name, **Project details** and **Run project** links, a filter (All, Git, Appwrite, Archived), buttons for **Add new** and **Scan for projects**, icon buttons for accounts, notifications and settings, and two blocks at the bottom: information about the extension and a request for a review (the **Leave a review** button opens the extension in the Extensions view).
+- **Favourites and archive.** A star and an archive button in the corner of every project. Favourites are listed first; archived projects only show under the **Archived** filter.
+- **Scan for projects** from the dashboard lists the findings with checkboxes. A folder can be excluded from future scans, with an option to show excluded results.
+- **Accounts view**, opened with the user icon in the sidebar title or the dashboard: which GitHub account and which Appwrite account and endpoint the CLIs are signed in with, switching, signing in, and **Sign out** for every account.
+- **A grid of start options.** **Add new** opens cards for the four ways to start: from scratch, from an Appwrite project, from a Git repository, or an existing local project.
+- **Tabs in the project details:** **Appwrite** (general details, with **Functions**, **Sites** and **Environment variables** tabs below) and **GitHub**. When nothing is linked, a notice offers **Scan project folder**.
+- **Site and function details** with a chevron to go back, inline rename with a pen icon, icon buttons for the new window, the Appwrite console and delete, and **Build settings** (including Git settings) and **Environment variables** tabs.
+- **Two-column environment variables:** local keys on the left, Appwrite keys on the right, with checkboxes and arrow buttons to push or pull only the ticked keys.
+- Updated screenshots in the README.
+
+### Changed
+
+- The first step of the wizard asks for the folder and the project name, with **Add Appwrite** and **Add GitHub** switches below. The Appwrite steps come first and the GitHub step is last; a switched-off part is skipped entirely.
+- The wizard no longer has sign-in forms or an accounts step. Its **Git-repository** and **Appwrite-project** steps use the account that is active in the CLI, and when you are not signed in they offer **Open Accounts** and **Refresh**. The wizard checks the accounts again when you return to it.
+- Project details no longer have a name card or a links block: rename with the pen, and open the Appwrite console or GitHub with the icon buttons.
+
 ## 3.0.0 — 2026-12-06
 
 ### Added

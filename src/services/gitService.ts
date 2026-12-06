@@ -98,6 +98,12 @@ export async function switchGithubLogin(login: string, signal?: AbortSignal): Pr
   await runCommand("gh", ["auth", "switch", "--hostname", "github.com", "--user", login], { signal });
 }
 
+/** Removes the stored GitHub CLI login of one account. */
+export async function logoutGithubLogin(login: string, signal?: AbortSignal): Promise<void> {
+  assertGithubOwner(login);
+  await runCommand("gh", ["auth", "logout", "--hostname", "github.com", "--user", login], { signal });
+}
+
 export async function cloneRepository(projectPath: string, remoteUrl: string, signal?: AbortSignal): Promise<string> {
   const safeUrl = assertSafeRemoteUrl(remoteUrl);
   await runCommand("git", ["clone", safeUrl, "."], { cwd: projectPath, signal });

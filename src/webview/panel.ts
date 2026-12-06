@@ -2,17 +2,13 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as vscode from "vscode";
 import { LAST_ROOT_STATE_KEY, type HostToWebview, type SavedConnection, type WizardPreset } from "../protocol.js";
-
-const LOGIN_STATE_KEY = "projectCreator.appwriteLogin";
-const LOGIN_PASSWORD_KEY = "projectCreator.appwriteLoginPassword";
-const CONNECTIONS_KEY = "projectCreator.appwriteConnections";
-const passwordKey = (id: string): string => `${LOGIN_PASSWORD_KEY}.${id}`;
-import { connectionId, isCloudEndpoint } from "../services/endpoint.js";
+import { AccountStore } from "../accounts/accountStore.js";
 import { handleWizardMessage, type WizardHost } from "./router.js";
 
 export class ProjectWizardPanel implements WizardHost {
   private static current: ProjectWizardPanel | undefined;
 
+  private readonly accounts: AccountStore;
   private abortController: AbortController | undefined;
   private creating = false;
 
@@ -29,7 +25,15 @@ export class ProjectWizardPanel implements WizardHost {
   }) => Promise<void>,
     private preset: WizardPreset | undefined,
   ) {
+    this.accounts = new AccountStore(context);
     this.panel.webview.html = this.renderHtml();
+    // Signing in or switching happens in the Accounts view, so look again when the wizard is shown.
+    this.panel.onDidChangeViewState((event) => {
+      if (event.webviewPanel.visible) {
+        void this.onMessage({ type: "refreshAppwrite" });
+        void this.onMessage({ type: "refreshGithub" });
+      }
+    }, null, context.subscriptions);
     this.panel.onDidDispose(() => this.dispose(), null, context.subscriptions);
     this.panel.webview.onDidReceiveMessage(
       (message: unknown) => {
@@ -164,52 +168,24 @@ export class ProjectWizardPanel implements WizardHost {
     this.context.subscriptions.push(subscription);
   }
 
-  private storedConnections(): Array<Omit<SavedConnection, "passwordSaved">> {
-    return this.context.globalState.get<Array<Omit<SavedConnection, "passwordSaved">>>(CONNECTIONS_KEY) ?? [];
-  }
-
-  /** Moves the single sign-in of earlier versions into the list of saved connections. */
-  private async migrateLegacyLogin(): Promise<void> {
-    const legacy = this.context.globalState.get<{ endpoint?: string; email?: string; mfa?: string; selfSigned?: boolean }>(LOGIN_STATE_KEY);
-    if (!legacy) {
-      return;
-    }
-    const password = await this.context.secrets.get(LOGIN_PASSWORD_KEY);
-    await this.context.globalState.update(LOGIN_STATE_KEY, undefined);
-    await this.context.secrets.delete(LOGIN_PASSWORD_KEY);
-    if (legacy.endpoint && legacy.email && !isCloudEndpoint(legacy.endpoint)) {
-      await this.saveLogin(
-        { endpoint: legacy.endpoint, email: legacy.email, mfa: legacy.mfa ?? "", selfSigned: legacy.selfSigned === true },
-        password,
-      );
-    }
-  }
-
-  async listConnections(): Promise<SavedConnection[]> {
-    await this.migrateLegacyLogin();
-    const result: SavedConnection[] = [];
-    for (const item of this.storedConnections()) {
-      result.push({ ...item, passwordSaved: (await this.context.secrets.get(passwordKey(item.id))) !== undefined });
-    }
-    return result;
+  listConnections(): Promise<SavedConnection[]> {
+    return this.accounts.list();
   }
 
   getSavedPassword(id: string): Promise<string | undefined> {
-    return Promise.resolve(this.context.secrets.get(passwordKey(id)));
+    return this.accounts.password(id);
   }
 
-  async saveLogin(details: { endpoint: string; email: string; mfa: string; selfSigned: boolean }, password: string | undefined): Promise<void> {
-    const id = connectionId(details.endpoint, details.email);
-    const others = this.storedConnections().filter((item) => item.id !== id);
-    await this.context.globalState.update(CONNECTIONS_KEY, [...others, { id, ...details }]);
-    if (password !== undefined) {
-      await this.context.secrets.store(passwordKey(id), password);
-    }
+  saveLogin(details: { endpoint: string; email: string; mfa: string; selfSigned: boolean }, password: string | undefined): Promise<void> {
+    return this.accounts.save(details, password);
   }
 
-  async forgetLogin(id: string): Promise<void> {
-    await this.context.globalState.update(CONNECTIONS_KEY, this.storedConnections().filter((item) => item.id !== id));
-    await this.context.secrets.delete(passwordKey(id));
+  forgetLogin(id: string): Promise<void> {
+    return this.accounts.forget(id);
+  }
+
+  openAccounts(): void {
+    void vscode.commands.executeCommand("projectCreator.openAccounts");
   }
 
   async confirm(message: string, action: string): Promise<boolean> {
@@ -250,6 +226,7 @@ export class ProjectWizardPanel implements WizardHost {
     ].join("; ");
     return readFileSync(htmlPath, "utf8")
       .replaceAll("__CSP__", csp)
+      .replaceAll("__MODE__", "wizard")
       .replaceAll("__NONCE__", nonce)
       .replaceAll("__STYLE__", styleUri.toString())
       .replaceAll("__SCRIPT__", scriptUri.toString());

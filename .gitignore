@@ -1,8 +1,16 @@
 node_modules/
-.env
 dist/
 *.vsix
-.DS_Store
 *.log
-.git
-.vscode
+.DS_Store
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Editor settings: only the shared debug setup is tracked
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+.idea/

@@ -1,5 +1,3 @@
-export type CliFailureCode = "not-installed" | "not-authenticated" | "cancelled" | "failed";
-
 export class CliNotFoundError extends Error {
   readonly code = "not-installed" as const;
 

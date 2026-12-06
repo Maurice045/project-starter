@@ -2,10 +2,13 @@ import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { createAppwriteProject, loadAppwriteSnapshot } from "../services/appwriteService.js";
 import { cloneRepository, configureGitRepository } from "../services/gitService.js";
-import { applyPush, isEnvFileName, listRemoteVariables, planPull, planPush, parseEnv, writePull, type EnvScope } from "../services/envVars.js";
+import { applyPush, compareEnv, isEnvFileName, listRemoteVariables, planPull, planPush, parseEnv, writePull, type EnvScope } from "../services/envVars.js";
 import { formatCommandError } from "../services/errors.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { scanProjectFolder } from "../services/projectScan.js";
+import { readGitRemote } from "../sidebar/projectTree.js";
+import { appwriteConsoleUrl, appwriteResourceUrl, githubWebUrl } from "./externalLinks.js";
 import { readProjectSettings, updateGitSettings, updateProjectName, updateResourceSettings } from "../sidebar/projectConfig.js";
 import { applyAlignState, loadAlignState, readAlignActions, renderAlign, renderAlignMessage, type AlignState } from "./alignPanel.js";
 import { renderDetails } from "./detailsView.js";
@@ -138,9 +141,29 @@ export class DetailsPanel {
       await vscode.commands.executeCommand(command, { projectPath: view.projectPath });
       return;
     }
+    const request = message && typeof message === "object" ? message as Record<string, unknown> : {};
+    if (request.type === "openConsole") {
+      await this.openConsole(view, request);
+      return;
+    }
+    if (request.type === "openRepo") {
+      const url = githubWebUrl(await readGitRemote(view.projectPath));
+      if (url) {
+        void vscode.env.openExternal(vscode.Uri.parse(url));
+      }
+      return;
+    }
+    if (request.type === "scanFolder") {
+      await this.scanFolder(view.projectPath);
+      return;
+    }
+    if (request.type === "envReady" || request.type === "envRefresh") {
+      await this.loadRemoteEnv(view);
+      return;
+    }
     const envRequest = readEnvRequest(message);
     if (envRequest) {
-      await this.runEnv(view, envRequest.type, envRequest.file);
+      await this.runEnv(view, envRequest.type, envRequest.file, envRequest.keys);
       return;
     }
     if (isAlignRequest(message)) {
@@ -157,11 +180,74 @@ export class DetailsPanel {
     }
   }
 
+  private async openConsole(view: DetailsMode, request: Record<string, unknown>): Promise<void> {
+    const settings = await readProjectSettings(view.projectPath);
+    const group = request.group === "sites" || request.group === "functions" ? request.group : undefined;
+    const id = typeof request.id === "string" ? request.id : "";
+    const url = group && id
+      ? appwriteResourceUrl(settings.endpoint, settings.projectId, group, id)
+      : appwriteConsoleUrl(settings.endpoint, settings.projectId);
+    if (url) {
+      void vscode.env.openExternal(vscode.Uri.parse(url));
+    }
+  }
+
+  /** Looks in the project folder for an appwrite.config.json and a Git repository, and shows what was found. */
+  private async scanFolder(projectPath: string): Promise<void> {
+    const scan = await scanProjectFolder(projectPath);
+    const found: string[] = [];
+    if (scan.appwrite.error) {
+      void vscode.window.showWarningMessage(`appwrite.config.json could not be used: ${scan.appwrite.error}`);
+    } else if (scan.appwrite.found) {
+      found.push(scan.appwrite.projectId ? `an Appwrite project (${scan.appwrite.projectId})` : "an appwrite.config.json without a project ID");
+    }
+    if (scan.git.found) {
+      found.push(scan.git.remote ? `a Git repository (${scan.git.remote})` : "a Git repository without a remote");
+    }
+    void vscode.window.showInformationMessage(found.length > 0 ? `Found ${found.join(" and ")}.` : "No appwrite.config.json or Git repository found in this folder.");
+    this.onChanged();
+    await this.paint();
+  }
+
+  /** Reads the variables in Appwrite and sends both columns' keys, with how they compare, to the page. */
+  private async loadRemoteEnv(view: DetailsMode): Promise<void> {
+    const generation = this.generation;
+    try {
+      const settings = await readProjectSettings(view.projectPath);
+      if (!settings.projectId) {
+        return;
+      }
+      const scope: EnvScope = view.kind === "project" ? { kind: "project" } : { kind: view.group, id: view.id };
+      const resource = view.kind === "resource" ? (view.group === "sites" ? settings.sites : settings.functions).find((item) => item.id === view.id) : undefined;
+      const directory = resource?.path ? path.join(view.projectPath, resource.path) : view.kind === "project" ? view.projectPath : "";
+      const remote = await listRemoteVariables(scope, view.projectPath);
+      const local: Record<string, Record<string, string>> = {};
+      const remoteByFile: Record<string, Array<{ key: string; state: string }>> = {};
+      for (const name of [".env", ".env.local"]) {
+        const values = directory ? parseEnv(await readFile(path.join(directory, name), "utf8").catch(() => "")) : new Map<string, string>();
+        const states = compareEnv(values, remote);
+        local[name] = states.local;
+        remoteByFile[name] = states.remote;
+      }
+      if (generation !== this.generation) {
+        return;
+      }
+      void this.panel.webview.postMessage({ type: "envRemote", remote: remoteByFile, local });
+    } catch (error) {
+      void this.panel.webview.postMessage({ type: "envRemote", error: `Could not read the variables from Appwrite: ${formatCommandError(error)}`, remote: {}, local: {} });
+    }
+  }
+
   /** Pushes a local env file to Appwrite, or pulls Appwrite's variables into one, after showing what will change. */
-  private async runEnv(view: DetailsMode, type: "envPush" | "envPull", fileName: string): Promise<void> {
+  private async runEnv(view: DetailsMode, type: "envPush" | "envPull", fileName: string, keys: string[]): Promise<void> {
     if (!isEnvFileName(fileName)) {
       return;
     }
+    if (keys.length === 0) {
+      void vscode.window.showInformationMessage(type === "envPush" ? "Tick the local keys to push first." : "Tick the Appwrite keys to pull first.");
+      return;
+    }
+    const chosen = new Set(keys);
     try {
       const settings = await readProjectSettings(view.projectPath);
       const scope: EnvScope = view.kind === "project" ? { kind: "project" } : { kind: view.group, id: view.id };
@@ -177,7 +263,7 @@ export class DetailsPanel {
         () => listRemoteVariables(scope, view.projectPath),
       );
       if (type === "envPush") {
-        const local = parseEnv(await readFile(file, "utf8"));
+        const local = new Map([...parseEnv(await readFile(file, "utf8"))].filter(([key]) => chosen.has(key)));
         const plan = planPush(local, remote);
         if (plan.create.length + plan.update.length === 0) {
           void vscode.window.showInformationMessage(`Nothing to push: ${plan.unchanged} variable(s) already match.${plan.skipped.length ? ` Skipped: ${plan.skipped.join(", ")}.` : ""}`);
@@ -189,10 +275,11 @@ export class DetailsPanel {
         }
         await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Pushing variables to Appwrite" }, () => applyPush(scope, view.projectPath, plan));
         void vscode.window.showInformationMessage(`Pushed ${plan.create.length + plan.update.length} variable(s) to ${target}.`);
+        await this.paint();
         return;
       }
       const existing = await readFile(file, "utf8").catch(() => "");
-      const plan = planPull(remote, parseEnv(existing));
+      const plan = planPull(remote.filter((item) => chosen.has(item.key)), parseEnv(existing));
       const skipped = plan.skippedSecret.length ? ` Secret variables cannot be read and were skipped: ${plan.skippedSecret.join(", ")}.` : "";
       if (plan.values.size === 0) {
         void vscode.window.showInformationMessage(`Nothing to pull: ${fileName} is already up to date.${skipped}`);
@@ -238,8 +325,17 @@ async function handle(mode: DetailsMode, message: unknown): Promise<void> {
     return;
   }
   const record = message as Record<string, unknown>;
-  if (record.type === "saveProject" && mode.kind === "project") {
-    await updateProjectName(mode.projectPath, text(record.name));
+  if (record.type === "rename") {
+    const name = text(record.name).trim();
+    if (!name) {
+      throw new Error("Enter a name.");
+    }
+    if (mode.kind === "project") {
+      await updateProjectName(mode.projectPath, name);
+      return;
+    }
+    const current = await currentResource(mode);
+    await updateResourceSettings(mode.projectPath, mode.group, mode.id, { ...current, name });
     return;
   }
   if (record.type === "linkGit" && mode.kind === "project") {
@@ -284,23 +380,40 @@ async function handle(mode: DetailsMode, message: unknown): Promise<void> {
     await writeFile(configPath, `${JSON.stringify(config, null, 4)}\n`, "utf8");
     return;
   }
-  if (record.type === "saveGitSettings" && mode.kind === "resource") {
-    await updateGitSettings(mode.projectPath, mode.group, mode.id, {
-      rootDirectory: text(record.rootDirectory),
-      entrypoint: text(record.entrypoint),
-    });
-    return;
-  }
   if (record.type === "saveResource" && mode.kind === "resource") {
+    const current = await currentResource(mode);
     await updateResourceSettings(mode.projectPath, mode.group, mode.id, {
-      name: text(record.name),
+      name: current.name,
       outputDirectory: text(record.outputDirectory),
       fallbackFile: text(record.fallbackFile),
       installCommand: text(record.installCommand),
       buildCommand: text(record.buildCommand),
       command: text(record.command),
     });
+    if ("rootDirectory" in record) {
+      await updateGitSettings(mode.projectPath, mode.group, mode.id, {
+        rootDirectory: text(record.rootDirectory),
+        entrypoint: text(record.entrypoint),
+      });
+    }
   }
+}
+
+/** The stored values of a site or function, so a change to one setting leaves the others alone. */
+async function currentResource(mode: Extract<DetailsMode, { kind: "resource" }>) {
+  const settings = await readProjectSettings(mode.projectPath);
+  const resource = (mode.group === "sites" ? settings.sites : settings.functions).find((item) => item.id === mode.id);
+  if (!resource) {
+    throw new Error(`Resource ${mode.id} was not found.`);
+  }
+  return {
+    name: resource.name,
+    outputDirectory: resource.outputDirectory,
+    fallbackFile: resource.fallbackFile,
+    installCommand: resource.installCommand,
+    buildCommand: resource.buildCommand,
+    command: resource.command,
+  };
 }
 
 function readNavigation(message: unknown): "back" | "openWindow" | { type: "openResource"; group: "sites" | "functions"; id: string } | { type: "add"; kind: "site" | "function" } | { type: "delete"; group: "sites" | "functions"; id: string } | undefined {
@@ -326,13 +439,14 @@ function readNavigation(message: unknown): "back" | "openWindow" | { type: "open
   return undefined;
 }
 
-function readEnvRequest(message: unknown): { type: "envPush" | "envPull"; file: string } | undefined {
+function readEnvRequest(message: unknown): { type: "envPush" | "envPull"; file: string; keys: string[] } | undefined {
   if (!message || typeof message !== "object") {
     return undefined;
   }
   const record = message as Record<string, unknown>;
   if ((record.type === "envPush" || record.type === "envPull") && typeof record.file === "string") {
-    return { type: record.type, file: record.file };
+    const keys = Array.isArray(record.keys) ? record.keys.filter((key): key is string => typeof key === "string") : [];
+    return { type: record.type, file: record.file, keys };
   }
   return undefined;
 }
