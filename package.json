@@ -8,12 +8,12 @@
   "icon": "images/icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Maurice045/project-starter.git"
+    "url": "https://github.com/WeAreCode045/project-starter.git"
   },
   "bugs": {
-    "url": "https://github.com/Maurice045/project-starter/issues"
+    "url": "https://github.com/WeAreCode045/project-starter/issues"
   },
-  "homepage": "https://github.com/Maurice045/project-starter#readme",
+  "homepage": "https://github.com/WeAreCode045/project-starter#readme",
   "engines": {
     "vscode": "^1.90.0"
   },

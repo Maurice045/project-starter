@@ -30,6 +30,10 @@ All notable changes to **Project Starter: for Appwrite & Github Projects**.
 - `robots.txt`: an existing `Allow: /` no longer overrules the noindex block; `Allow` lines are commented out reversibly while noindex is on.
 - A project created through **Appwrite multi create** gets its endpoint and organisation in `appwrite.config.json`.
 
+### Changed (repository)
+
+- The repository moved to [github.com/WeAreCode045/project-starter](https://github.com/WeAreCode045/project-starter); the `repository`, `bugs` and `homepage` links in `package.json` follow.
+
 ### Documentation
 
 - README: new sections for the Tools, the per-project notifications and their overview, the database and storage tabs, domains and noindex, the project root folder and auto add, and a settings table. New and updated screenshots (`tools`, `tools-list`, `notifications`, `project-notifications`, `project-database`, `project-database-tables`, `site-details`, `dashboard`, `dashboard-scan`, `project-details`).
