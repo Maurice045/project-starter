@@ -267,7 +267,7 @@ window.addEventListener("message", (event) => {
   }
   if (data && data.type === "divergence") {
     const box = document.querySelector("[data-divergence=" + data.scope + "]");
-    if (box) { box.hidden = !data.text; const text = box.querySelector("[data-divergence-text]"); if (text) text.textContent = data.text || ""; }
+    if (box) { const pull = box.querySelector("[data-pull]"); if (pull) pull.hidden = !data.pull; box.hidden = !data.text; const text = box.querySelector("[data-divergence-text]"); if (text) text.textContent = data.text || ""; }
     return;
   }
   if (data && data.type === "domainsHtml") { const box = document.querySelector("[data-domains]"); if (box) box.innerHTML = data.html; if (data.clear) { const field = document.querySelector("[data-new-domain]"); if (field) field.value = ""; } return; }
@@ -277,7 +277,7 @@ window.addEventListener("message", (event) => {
     if (box && typeof data[scope] === "string") box.innerHTML = data[scope];
   }
 });
-const DIRECT = ["listPush", "listPull", "openDomain", "resourcePush", "resourcePull", "domainsRefresh", "addDomain", "removeDomain", "recheck", "dashboard", "align", "back", "add", "open", "delete", "openWindow", "openConsole", "openRepo", "scanFolder", "toggleAppwrite"];
+const DIRECT = ["gitPull", "listPush", "listPull", "openDomain", "resourcePush", "resourcePull", "domainsRefresh", "addDomain", "removeDomain", "recheck", "dashboard", "align", "back", "add", "open", "delete", "openWindow", "openConsole", "openRepo", "scanFolder", "toggleAppwrite"];
 showTabs();
 showEnvFile();
 document.body.addEventListener("change", (event) => {
@@ -453,7 +453,7 @@ async function projectPage(settings: Awaited<ReturnType<typeof readProjectSettin
 /** The notification settings of one linked service, as a card with an on/off toggle. */
 /** A hidden warning at the top of a tab; the panel fills it in once it has compared local with remote. */
 function divergenceNotice(scope: "appwrite" | "github", align: boolean): string {
-  return `<div class="notice" role="alert" data-divergence="${scope}" hidden><span><strong>Your local version differs from the remote version.</strong> <span data-divergence-text></span></span>${align ? iconButton("align", "Align Appwrite config", ICONS.align) : ""}</div>`;
+  return `<div class="notice" role="alert" data-divergence="${scope}" hidden><span><strong>Your local version differs from the remote version.</strong> <span data-divergence-text></span></span>${align ? iconButton("align", "Align Appwrite config", ICONS.align) : iconButton("gitPull", "Pull from GitHub to update the local repository", ICONS.pull, " data-pull hidden")}</div>`;
 }
 
 function alertCard(service: "Appwrite" | "GitHub", projectPath: string): string {

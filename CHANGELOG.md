@@ -2,6 +2,12 @@
 
 All notable changes to **Project Starter: for Appwrite & Github Projects**.
 
+## 3.5.0 — 2026-12-06
+
+### Added
+
+- **Pull button on the GitHub tab.** When the GitHub repository is ahead of the local one, the "Your local version differs from the remote version" warning has a pull icon button that updates the local repository. It only fast-forwards (`git pull --ff-only`); if the branches have diverged or the pull fails, you get a message with the reason. The warning is checked again afterwards.
+
 ## 3.4.0 — 2026-12-06
 
 ### Added

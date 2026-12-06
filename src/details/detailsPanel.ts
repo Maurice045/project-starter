@@ -11,7 +11,7 @@ import { scanProjectFolder } from "../services/projectScan.js";
 import { readGitRemote } from "../sidebar/projectTree.js";
 import { appwriteConsoleUrl, appwriteResourceUrl, githubWebUrl } from "./externalLinks.js";
 import { readProjectSettings, updateGitSettings, updateProjectName, updateResourceSettings } from "../sidebar/projectConfig.js";
-import { checkGitBehind } from "../services/changeCheck.js";
+import { checkGitBehind, pullFastForward } from "../services/changeCheck.js";
 import { applyAlignState, loadAlignState, readAlignActions, renderAlign, renderAlignMessage, type AlignState } from "./alignPanel.js";
 import { getAlertPrefs, isNonAppwrite, minutes, saveAlertPrefs, type ConfigAlert } from "../services/projectFlags.js";
 import { renderDetails, renderDomains, renderResourceList } from "./detailsView.js";
@@ -266,6 +266,10 @@ export class DetailsPanel {
       await this.paint();
       return;
     }
+    if (request.type === "gitPull") {
+      await this.pullLocal(view.projectPath);
+      return;
+    }
     if (request.type === "openRepo") {
       const url = githubWebUrl(await readGitRemote(view.projectPath));
       if (url) {
@@ -355,8 +359,24 @@ export class DetailsPanel {
     }
   }
 
-  private postDivergence(scope: "appwrite" | "github", text: string): void {
-    void this.panel.webview.postMessage({ type: "divergence", scope, text });
+  private postDivergence(scope: "appwrite" | "github", text: string, pull = false): void {
+    void this.panel.webview.postMessage({ type: "divergence", scope, text, pull });
+  }
+
+  /** Updates the local repository from GitHub; only a fast-forward, so nothing is merged behind your back. */
+  private async pullLocal(projectPath: string): Promise<void> {
+    const result = await checkGitBehind(projectPath);
+    if (!result) {
+      void vscode.window.showErrorMessage("Could not reach the remote repository.");
+      return;
+    }
+    try {
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Pulling ${result.upstream}` }, () => pullFastForward(result.root));
+      void vscode.window.showInformationMessage("The local repository is up to date.");
+    } catch (error) {
+      void vscode.window.showErrorMessage(`Pull failed: ${formatCommandError(error)}`);
+    }
+    await this.checkGitDivergence(projectPath);
   }
 
   /** Warns on the GitHub tab when the local branch and its remote branch are not at the same commit. */
@@ -367,7 +387,7 @@ export class DetailsPanel {
       return;
     }
     const parts = [result.behind > 0 ? `${result.behind} commit${result.behind === 1 ? "" : "s"} behind` : "", result.ahead > 0 ? `${result.ahead} commit${result.ahead === 1 ? "" : "s"} ahead of` : ""].filter(Boolean);
-    this.postDivergence("github", `Local is ${parts.join(" and ")} ${result.upstream}.`);
+    this.postDivergence("github", `Local is ${parts.join(" and ")} ${result.upstream}.`, result.behind > 0);
   }
 
   private async loadSchema(projectPath: string): Promise<void> {
