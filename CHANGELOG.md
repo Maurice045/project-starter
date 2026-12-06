@@ -6,7 +6,7 @@ All notable changes to **Project Starter: for Appwrite & Github Projects**.
 
 ### Added
 
-- **Sponsor button** next to **Leave a review** on the dashboard, with a short note that the extension is free to use and that a donation is welcome. A **Sponsor** badge in the README, the `sponsor` field in `package.json` (a sponsor link on the marketplace page) and `.github/FUNDING.yml` (the Sponsor button on the GitHub repository).
+- **Sponsor button** next to **Leave a review** on the dashboard, with a short note that the extension is free to use and that sponsoring it with a small donation is much appreciated. A **Sponsor** badge in the README, the `sponsor` field in `package.json` (a sponsor link on the marketplace page) and `.github/FUNDING.yml` (the Sponsor button on the GitHub repository).
 
 ### Changed
 

@@ -4,7 +4,7 @@ A project starter to quickly create, connect, or manage projects in VS Code or a
 
 > **Enjoying Project Starter?** I would really appreciate it if you left a review and a short comment to let me know you value the extension. Knowing that it is being used keeps me motivated to keep developing it. You can do this right from the Extensions view of VS Code, Cursor, or Antigravity: open **Project Starter** there and use the ratings and reviews. Thank you!
 
-Project Starter is completely free to use. The work that goes into it is of course very much appreciated, and a donation is more than welcome.
+Project Starter is completely free to use. Sponsoring the project with a small donation for the work that goes into it, is of course very much appreciated.
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/WeAreCode045)
 
@@ -146,7 +146,7 @@ Opening the extension (its icon in the activity bar) also opens the **Project St
 - **Window awareness:** when the editor opens a folder that is in your list, a notification says **This project**. The project is labelled **This project** in the sidebar and on the dashboard, and a project that is open in another window **Project opened in another window**; **Run project** warns before opening it again.
 - **Everything in one tab:** the dashboard, tools, accounts, wizard and project details all open in the same editor tab, with back buttons. If a running action (a bulk run, or creating a project) is replaced by another screen, it continues in the background and you are notified when it is done.
 - **Projects:** every project in your list as a **list** or a **grid** (the choice and the filter are remembered), with a **Git** and **Appwrite** label, and a filter for all, Git, Appwrite or archived projects. Click the name or **Project details** to open the project details, and **Run project** to open the folder in a new window. The star (favourite) and archive buttons sit in the top right corner of every project. A project whose folder was moved or deleted is marked **Folder missing**.
-- **Sponsor:** the extension is completely free to use. The **Sponsor** button next to **Leave a review** opens [github.com/sponsors/WeAreCode045](https://github.com/sponsors/WeAreCode045) for those who want to show their appreciation with a donation.
+- **Sponsor:** the extension is completely free to use. The **Sponsor** button next to **Leave a review** opens [github.com/sponsors/WeAreCode045](https://github.com/sponsors/WeAreCode045) for those who want to support the work with a small donation.
 - **About this extension:** the description, the version, and links to [code045.nl](https://code045.nl), [github.com/WeAreCode045](https://github.com/WeAreCode045), and support@code045.nl.
 
 ## Tools
@@ -341,4 +341,4 @@ Search for **Project Starter: for Appwrite & Github Projects** in the Extensions
 
 ## Support this extension
 
-If Project Starter saves you time, please take a minute to leave a review and a comment. You can do this in the Extensions view of VS Code, Cursor, or Antigravity (open **Project Starter** and use the ratings and reviews), or with the **Leave a review** button on the dashboard. Hearing that people use and appreciate the extension keeps me motivated to keep developing it. The extension is completely free to use, but the work that goes into it is of course very much appreciated, and a donation is more than welcome: use the **Sponsor** button on the dashboard or go to [github.com/sponsors/WeAreCode045](https://github.com/sponsors/WeAreCode045). Questions or ideas? Write to [support@code045.nl](mailto:support@code045.nl).
+If Project Starter saves you time, please take a minute to leave a review and a comment. You can do this in the Extensions view of VS Code, Cursor, or Antigravity (open **Project Starter** and use the ratings and reviews), or with the **Leave a review** button on the dashboard. Hearing that people use and appreciate the extension keeps me motivated to keep developing it. The extension is completely free to use. Sponsoring the project with a small donation for the work that goes into it is of course very much appreciated: use the **Sponsor** button on the dashboard or go to [github.com/sponsors/WeAreCode045](https://github.com/sponsors/WeAreCode045). Questions or ideas? Write to [support@code045.nl](mailto:support@code045.nl).
