@@ -19,7 +19,7 @@ Project Starter is completely free to use. Sponsoring the project with a small d
 | [Local](#local) | Create the project folder, reuse existing folders, keep a filterable and sortable project list in the sidebar, add projects automatically from a root folder, open projects in a new window |
 | [Project](#project) | Create or link an Appwrite project, add a first Auth user, align `appwrite.config.json` with Appwrite, re-check what is linked, mark a project as not an Appwrite project, remove a project |
 | [Database and storage](#database-and-storage) | Compare the databases, tables, columns and buckets of `appwrite.config.json` with Appwrite, and push or pull the ones you choose |
-| [Notifications](#notifications) | Per project: get notified when `appwrite.config.json` drifts from Appwrite (or align it automatically) and when the Git repository has new commits, with an interval per project |
+| [Notifications](#notifications) | Per project: get notified when `appwrite.config.json` drifts from Appwrite (or align it automatically) and when the Git repository has new commits, with an interval per project. A count on the bell and a log of everything received |
 | [Environment variables](#environment-variables) | See the `.env` and `.env.local` files of a project, site, or function, push them to Appwrite, or pull Appwrite's variables into them |
 | [Site](#site) | Create a site from a template, an empty folder, or Git; see and manage its domains; add noindex; edit its settings; push or pull it; delete it locally, remotely, or both |
 | [Function](#function) | The same for functions, with a runtime and an entrypoint |
@@ -47,9 +47,13 @@ The tools icon on the dashboard opens four tools for working with many projects 
 
 ### Notifications overview
 
-The bell on the dashboard lists every notification that is switched on, per project, with the interval that applies. **Turn off** switches one off and **Check now** runs the checks immediately.
+The bell on the dashboard shows a count of the notifications you have not marked as seen. It opens the overview, which has two tabs. **Active** lists every notification that is switched on, per project, with the interval that applies; **Turn off** switches one off and **Check now** runs the checks immediately. **Log** lists every notification that was received, newest first and kept across sessions. **Mark as seen** (or **Mark all as seen**) clears the count, **Clear log** empties the list, and **Align config** opens the align view of that project to solve the differences (a Git notification has **Open project** instead).
 
 ![Notifications overview](images/notifications.png)
+
+The **Log** tab, with the unseen count on the bell:
+
+![Notification log](images/notifications-log.png)
 
 ### New project wizard
 
@@ -81,7 +85,9 @@ Check which GitHub and Appwrite accounts are signed in, switch between them, sig
 
 ### Project details
 
-See a project at a glance. Click the pen next to the title to rename the project. At the top right: a **Not an Appwrite project** checkbox (it hides the Appwrite tab), a **re-check** icon, an icon to open the project in a new window, and a **remove** icon. The page has two tabs: **Appwrite** shows the general project details, with **Functions**, **Sites**, **Database**, **Storage**, **Environment variables** and **Notifications** as tabs below them, and **GitHub** shows the linked repository, with **Repository** and **Notifications** tabs. When no Appwrite project or repository is linked, a notice offers **Scan project folder** to look for an `appwrite.config.json` and a Git repository.
+See a project at a glance. Click the pen next to the title to rename the project. At the top right: a **Not an Appwrite project** checkbox (it hides the Appwrite tab), a **re-check** icon, an icon to open the project in a new window, and a **remove** icon. The page has two tabs: **Appwrite** shows the general project details, with **Functions**, **Sites**, **Database**, **Storage**, **Environment variables** and **Notifications** as tabs below them, and **GitHub** shows the linked repository, with **Repository** and **Notifications** tabs. When your local version differs from the remote one, a warning at the top of the tab says so: on the **Appwrite** tab when `appwrite.config.json` differs from the Appwrite project (with an align button), and on the **GitHub** tab when the local branch is behind or ahead of its upstream. When no Appwrite project or repository is linked, a notice offers **Scan project folder** to look for an `appwrite.config.json` and a Git repository.
+
+![Warning: local differs from remote](images/project-warning.png)
 
 The **Functions** and **Sites** lists compare the project with Appwrite: an item that exists only in Appwrite is dimmed, marked **does not exist locally** and has a pull button; an item that exists only locally is marked **does not exist in Appwrite** and has a push button.
 
@@ -252,6 +258,7 @@ The extension can keep an eye on the projects in your list and notify you. Notif
 - **GitHub:** notify when the repository has new commits.
 - **Interval:** every notification has a **Check every (minutes)** field (at least 5). Leave it empty to use the default from the extension settings.
 - **Overview:** the bell on the dashboard lists all notifications that are on, with their interval, and can switch them off.
+- **Log and count:** every notification that is raised is also written to a log in the overview, with a **Mark as seen** button and a button to go to the align view (or the project) to solve it. The bell shows how many are not seen yet.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
