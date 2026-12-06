@@ -2,6 +2,12 @@
 
 All notable changes to **Project Starter: for Appwrite & Github Projects**.
 
+## 3.3.2 — 2026-12-06
+
+### Changed
+
+- The sponsor text on the dashboard and in the README now reads: "Project Starter is completely free to use. Sponsoring the project with a small donation for the work that goes into it, is of course very much appreciated."
+
 ## 3.3.1 — 2026-12-06
 
 ### Added
