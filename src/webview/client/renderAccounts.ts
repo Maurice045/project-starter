@@ -75,8 +75,10 @@ function renderAppwriteCard(session: WizardSession): HTMLElement {
   }
   const active = appwrite.sessions.find((item) => item.active);
   if (appwrite.loggedIn && active) {
-    box.append(accountRow(`${active.email || "account"} · ${active.endpoint} · active`, undefined, undefined, {
+    box.append(accountRow(`${active.email || "account"} · ${active.endpoint}${aliasText(active)} · active`, undefined, undefined, {
       "data-action": "logout", "data-fix": "appwrite", "data-endpoint": active.endpoint, "data-email": active.email,
+    }, {
+      "data-action": "deleteAccount", "data-fix": "appwrite", "data-endpoint": active.endpoint, "data-email": active.email,
     }));
   }
   const others = otherAppwriteAccounts(session);
@@ -86,14 +88,22 @@ function renderAppwriteCard(session: WizardSession): HTMLElement {
       const attrs: Record<string, string> = { "data-action": "switch", "data-fix": "appwrite", "data-endpoint": item.endpoint, "data-email": item.email };
       const saved = session.connections.some((connection) => connection.endpoint === item.endpoint && connection.email === item.email);
       const live = appwrite.sessions.some((entry) => entry.endpoint === item.endpoint && entry.email === item.email);
-      box.append(accountRow(`${item.email || "account"} · ${item.endpoint}${saved ? " · saved" : ""}`, attrs, saved ? {
+      box.append(accountRow(`${item.email || "account"} · ${item.endpoint}${aliasText(item)}${saved ? " · saved" : ""}`, attrs, saved ? {
         "data-action": "forgetConnection", "data-endpoint": item.endpoint, "data-email": item.email,
       } : undefined, live ? {
         "data-action": "logout", "data-fix": "appwrite", "data-endpoint": item.endpoint, "data-email": item.email,
+      } : undefined, live ? {
+        "data-action": "deleteAccount", "data-fix": "appwrite", "data-endpoint": item.endpoint, "data-email": item.email,
       } : undefined));
     }
   }
   return appendLoginActions(session, box, "appwrite", appwrite.loggedIn);
+}
+
+/** " (also: host, host)" for the other endpoints of the same Appwrite instance. */
+function aliasText(item: AppwriteSession): string {
+  const hosts = (item.aliases ?? []).map((alias) => alias.replace(/^https?:\/\//, "").replace(/\/v1\/?$/, ""));
+  return hosts.length > 0 ? ` (also: ${hosts.join(", ")})` : "";
 }
 
 /** CLI sessions plus saved self-hosted connections that have no live CLI session, minus the active account. */
@@ -103,6 +113,9 @@ function otherAppwriteAccounts(session: WizardSession): AppwriteSession[] {
   const key = (endpoint: string, email: string): string => `${endpoint.replace(/\/+$/, "").toLowerCase()}|${email.toLowerCase()}`;
   for (const item of session.appwrite.sessions) {
     seen.add(key(item.endpoint, item.email));
+    for (const alias of item.aliases ?? []) {
+      seen.add(key(alias, item.email));
+    }
     if (!(item.active && session.appwrite.loggedIn)) {
       result.push(item);
     }
@@ -120,6 +133,7 @@ function accountRow(
   switchAttrs?: Record<string, string>,
   forgetAttrs?: Record<string, string>,
   logoutAttrs?: Record<string, string>,
+  deleteAttrs?: Record<string, string>,
 ): HTMLElement {
   const row = el("div", { className: "account-row" }, el("span", { className: "account-label", text: label }));
   if (switchAttrs) {
@@ -130,6 +144,9 @@ function accountRow(
   }
   if (logoutAttrs) {
     row.append(fixButton("Sign out", logoutAttrs));
+  }
+  if (deleteAttrs) {
+    row.append(fixButton("Delete", deleteAttrs));
   }
   return row;
 }

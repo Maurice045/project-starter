@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, rename, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { AppwriteOrganization, AppwriteProjectSummary, AppwriteSession, AppwriteSnapshot } from "../protocol.js";
 import {
@@ -9,6 +10,7 @@ import {
 } from "./appwriteConfig.js";
 import { runCommand, type CommandRequest, type CommandResult } from "./cliEnv.js";
 import { connectionId } from "./endpoint.js";
+import { groupSessions, removeSessionsFromPrefs, userIdFromCookie } from "./instanceGroups.js";
 import { CliNotFoundError, formatCommandError, isAuthFailure, isUnknownCommand } from "./errors.js";
 import { pathExists } from "./fsUtil.js";
 import { asRecord, extractJson, readString } from "./jsonOutput.js";
@@ -93,10 +95,47 @@ export async function listSessions(signal?: AbortSignal): Promise<AppwriteSessio
       const known = byAccount.get(key);
       byAccount.set(key, { endpoint, email, active: active || known?.active === true });
     }
-    return [...byAccount.values()];
+    return groupSessions([...byAccount.values()], await readSessionUserIds());
   } catch {
     return [];
   }
+}
+
+/** The user ID of every stored CLI session, by endpoint and email. Only the ID is read from the cookie. */
+async function readSessionUserIds(): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  try {
+    const prefs: unknown = JSON.parse(await readFile(path.join(os.homedir(), ".appwrite", "prefs.json"), "utf8"));
+    for (const value of prefs && typeof prefs === "object" ? Object.values(prefs) : []) {
+      const item = asRecord(value);
+      const endpoint = item ? readString(item, "endpoint") : "";
+      const email = item ? readString(item, "email") : "";
+      const id = item ? userIdFromCookie(readString(item, "cookie")) : "";
+      if (endpoint && email && id) {
+        ids.set(connectionId(endpoint, email), id);
+      }
+    }
+  } catch {
+    // Without the file the sessions are simply not grouped.
+  }
+  return ids;
+}
+
+/** Removes every stored session of an account (on all its endpoints) from the CLI, without contacting the servers. */
+export async function deleteSessions(endpoints: readonly string[], email: string): Promise<number> {
+  const file = path.join(os.homedir(), ".appwrite", "prefs.json");
+  const prefs: unknown = JSON.parse(await readFile(file, "utf8"));
+  if (!prefs || typeof prefs !== "object" || Array.isArray(prefs)) {
+    throw new Error("The Appwrite CLI preferences have an unexpected format.");
+  }
+  const result = removeSessionsFromPrefs(prefs as Record<string, unknown>, endpoints, email);
+  if (result.removed > 0) {
+    await copyFile(file, `${file}.bak`);
+    const temporary = `${file}.tmp`;
+    await writeFile(temporary, JSON.stringify(result.prefs, null, 4), { encoding: "utf8", mode: 0o600 });
+    await rename(temporary, file);
+  }
+  return result.removed;
 }
 
 /** Makes a stored CLI session the active one. Rejects when that session is no longer valid. */
@@ -106,8 +145,25 @@ export async function switchSession(endpoint: string, email: string, signal?: Ab
 
 /** Signs one account out of the CLI: it becomes the active session first, because `appwrite logout` removes the active one. */
 export async function logoutSession(endpoint: string, email: string, signal?: AbortSignal): Promise<void> {
-  await switchSession(endpoint, email, signal).catch(() => undefined);
-  await runCommand("appwrite", ["logout", "--force"], { signal });
+  const group = (await listSessions(signal)).find((item) => item.email === email && (item.endpoint === endpoint || item.aliases?.includes(endpoint)));
+  // Every endpoint of the same instance holds its own session, so all of them are removed.
+  const targets = [endpoint, ...(group ? [group.endpoint, ...(group.aliases ?? [])] : [])].filter((value, index, all) => all.indexOf(value) === index);
+  let failure: unknown;
+  let done = 0;
+  for (const target of targets) {
+    try {
+      // Only log out after the switch worked: `appwrite logout` removes whichever session is active.
+      await switchSession(target, email, signal);
+    } catch (error) {
+      failure = error;
+      continue;
+    }
+    await runCommand("appwrite", ["logout", "--force"], { signal });
+    done += 1;
+  }
+  if (done === 0 && failure) {
+    throw failure;
+  }
 }
 
 export async function createAppwriteProject(

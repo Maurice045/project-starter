@@ -23,7 +23,8 @@ export async function loadGithubSnapshot(signal?: AbortSignal): Promise<GithubSn
   try {
     const logins = await listLogins(signal);
     await runCommand("gh", ["auth", "status", "--active"], { signal }).catch(() => runCommand("gh", ["auth", "status"], { signal }));
-    const [accounts, repos] = await Promise.all([listAccounts(signal), listRepositories(signal)]);
+    const accounts = await listAccounts(signal);
+    const repos = await listRepositories(accounts.map((account) => account.login), signal);
     return { installed: true, loggedIn: true, message: "", logins, accounts, repos };
   } catch (error) {
     if (error instanceof CliNotFoundError) {
@@ -163,13 +164,26 @@ async function listAccounts(signal?: AbortSignal): Promise<GithubAccount[]> {
   return accounts;
 }
 
-async function listRepositories(signal?: AbortSignal): Promise<GithubRepository[]> {
-  const result = await runCommand(
-    "gh",
-    ["repo", "list", "--limit", String(REPO_LIST_LIMIT), "--json", "nameWithOwner,sshUrl,url"],
-    { signal },
-  );
-  const payload = extractJson(result.stdout);
+/**
+ * The repositories of the signed-in user and of every organization the user belongs to.
+ * `gh repo list` without an owner only returns the user's own repositories.
+ */
+async function listRepositories(owners: string[], signal?: AbortSignal): Promise<GithubRepository[]> {
+  const lists = await Promise.all((owners.length > 0 ? owners : [""]).map(async (owner) => {
+    try {
+      const args = ["repo", "list", ...(owner ? [owner] : []), "--limit", String(REPO_LIST_LIMIT), "--json", "nameWithOwner,sshUrl,url"];
+      return parseRepositories((await runCommand("gh", args, { signal })).stdout);
+    } catch {
+      // An organization can refuse the token (for example without SAML single sign-on); the other owners still count.
+      return [];
+    }
+  }));
+  const seen = new Set<string>();
+  return lists.flat().filter((repo) => !seen.has(repo.nameWithOwner) && seen.add(repo.nameWithOwner));
+}
+
+function parseRepositories(stdout: string): GithubRepository[] {
+  const payload = extractJson(stdout);
   if (!Array.isArray(payload)) {
     return [];
   }

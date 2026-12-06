@@ -135,6 +135,8 @@ export interface AppwriteSession {
   email: string;
   endpoint: string;
   active: boolean;
+  /** Other endpoints with a session for the same account on the same Appwrite instance. */
+  aliases?: string[];
 }
 
 export interface AppwriteSnapshot {
@@ -310,9 +312,9 @@ export type WebviewToHost =
   | {
     type: "login";
     provider: "appwrite" | "github";
-    action: "start" | "cancel" | "open" | "forget" | "switch" | "logout";
+    action: "start" | "cancel" | "open" | "forget" | "switch" | "logout" | "delete";
     credentials?: { target: "cloud" | "selfhosted"; endpoint: string; email: string; password: string; mfa: string; code: string; selfSigned: boolean; remember: boolean };
-    /** The account to switch to (`switch`) or sign out (`logout`), or the saved connection to remove (`forget`, by endpoint and email). */
+    /** The account to switch to (`switch`), sign out (`logout`) or delete (`delete`), or the saved connection to remove (`forget`, by endpoint and email). */
     account?: { login?: string; endpoint?: string; email?: string };
   }
   | { type: "fix"; fix: "appwriteInstall" | "appwriteLogin" | "githubInstall" | "githubLogin" | "createRoot" | "freeName"; rootFolder?: string; projectName?: string }

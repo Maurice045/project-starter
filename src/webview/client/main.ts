@@ -115,6 +115,10 @@ function handleAction(action: string, fix = "", data: DOMStringMap = {}): void {
     });
     return;
   }
+  if (action === "deleteAccount") {
+    vscode.postMessage({ type: "login", provider: "appwrite", action: "delete", account: { endpoint: data.endpoint ?? "", email: data.email ?? "" } });
+    return;
+  }
   if (action === "forgetConnection") {
     vscode.postMessage({ type: "login", provider: "appwrite", action: "forget", account: { endpoint: data.endpoint ?? "", email: data.email ?? "" } });
     return;

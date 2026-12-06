@@ -1,7 +1,7 @@
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { CreateProjectRequest, HostToWebview, ProgressStepId, SavedConnection, WebviewToHost, WizardPreset } from "../protocol.js";
-import { loadAppwriteSnapshot, logoutSession, switchSession } from "../services/appwriteService.js";
+import { deleteSessions, listSessions, loadAppwriteSnapshot, logoutSession, switchSession } from "../services/appwriteService.js";
 import { formatCommandError, ProjectCreateError } from "../services/errors.js";
 import { loadGithubSnapshot, logoutGithubLogin, scanRemoteRepository, switchGithubLogin } from "../services/gitService.js";
 import { createProject } from "../services/projectCreator.js";
@@ -139,7 +139,7 @@ async function sendConnections(host: AccountsHost): Promise<void> {
 async function handleLogin(
   host: AccountsHost,
   provider: LoginProvider,
-  action: "start" | "cancel" | "open" | "forget" | "switch" | "logout",
+  action: "start" | "cancel" | "open" | "forget" | "switch" | "logout" | "delete",
   raw?: LoginCredentialsInput,
   account?: LoginAccountInput,
 ): Promise<void> {
@@ -167,6 +167,10 @@ async function handleLogin(
   }
   if (action === "logout") {
     await logoutAccount(host, provider, account);
+    return;
+  }
+  if (action === "delete" && provider === "appwrite") {
+    await deleteAppwriteAccount(host, account);
     return;
   }
   let credentials: AppwriteCredentials | undefined;
@@ -231,6 +235,32 @@ async function handleLogin(
 }
 
 /** Makes another signed-in account the active one. A dead Appwrite session is renewed with the saved password when there is one. */
+/** Removes an Appwrite account from the CLI's stored sessions (all its endpoints) and forgets its saved connection. */
+async function deleteAppwriteAccount(host: AccountsHost, account?: LoginAccountInput): Promise<void> {
+  const endpoint = account?.endpoint ?? "";
+  const email = account?.email ?? "";
+  if (!endpoint || !email) {
+    return;
+  }
+  const group = (await listSessions()).find((item) => item.email === email && (item.endpoint === endpoint || item.aliases?.includes(endpoint)));
+  const endpoints = group ? [group.endpoint, ...(group.aliases ?? [])] : [endpoint];
+  const message = `Delete ${email} (${endpoints.join(", ")}) from the Appwrite CLI? The stored sessions and the saved connection with its password are removed from this computer. The servers are not contacted, so the sessions stay valid there.`;
+  if (!(await host.confirm(message, "Delete"))) {
+    return;
+  }
+  try {
+    await deleteSessions(endpoints, email);
+    for (const item of endpoints) {
+      await host.forgetLogin(connectionId(item, email));
+    }
+    host.post({ type: "login", provider: "appwrite", status: "idle" });
+    await sendConnections(host);
+    await refreshProvider(host, "appwrite");
+  } catch (error) {
+    host.post({ type: "login", provider: "appwrite", status: "error", message: error instanceof Error ? error.message : "Deleting failed." });
+  }
+}
+
 async function logoutAccount(host: AccountsHost, provider: LoginProvider, account?: LoginAccountInput): Promise<void> {
   const name = provider === "github" ? account?.login ?? "" : account?.email || account?.endpoint || "";
   if (!name) {
