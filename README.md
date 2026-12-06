@@ -8,6 +8,8 @@ Project Starter is completely free to use. Sponsoring the project with a small d
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/WeAreCode045)
 
+![Project Starter: dashboard, notification log, project warning, database, align, tools and wizard](images/overview.gif)
+
 **What is possible, per domain**
 
 | Domain | You can |
