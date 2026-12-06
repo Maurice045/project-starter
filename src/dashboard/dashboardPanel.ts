@@ -5,7 +5,7 @@ import { detectKinds, findProjects } from "../services/projectScan.js";
 import type { ProjectScan } from "../protocol.js";
 import type { CreatedProjectStore } from "../sidebar/projectTree.js";
 import { windowStatus } from "../services/windowRegistry.js";
-import { renderDashboard, type DashboardProject, type ScanView } from "./dashboardView.js";
+import { LINKS, renderDashboard, type DashboardProject, type ScanView } from "./dashboardView.js";
 
 /** The tab that opens with the extension: settings, notifications, the project overview and information about the extension. */
 export class DashboardPanel {
@@ -155,6 +155,8 @@ export class DashboardPanel {
     } else if (type === "review") {
       // Opens the extension's page in the Extensions view, where the rating and the reviews can be written.
       void vscode.commands.executeCommand("extension.open", this.context.extension.id);
+    } else if (type === "sponsor") {
+      void vscode.env.openExternal(vscode.Uri.parse(LINKS.sponsor.href));
     } else if (type === "tools") {
       void vscode.commands.executeCommand("projectCreator.openTools");
     } else if (type === "notifications") {

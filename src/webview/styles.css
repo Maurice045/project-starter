@@ -468,9 +468,3 @@ code {
 .back-dashboard:hover {
   background: var(--vscode-button-secondaryHoverBackground);
 }
-
-.card-head:has(.toggle) {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}

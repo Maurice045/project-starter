@@ -15,6 +15,8 @@ All notable changes to **Project Starter: for Appwrite & Github Projects**.
 - **Align**: **Skip for now** per difference, and differences of Git-linked sites and functions can be pushed to Appwrite as settings-only updates.
 - **Project page**: a **Not an Appwrite project** checkbox, a re-check icon that fills in missing endpoint, organisation and name and clears a Git remote or Appwrite project that no longer exists, and a remove-project icon with options for the list, the folder, the Appwrite project and the Git repository.
 - **Sidebar**: sort on A–Z or last opened, and a dashboard icon in the title bar.
+- **Sponsor button** next to **Leave a review** on the dashboard, with a short note that the extension is free to use and that a donation is welcome. A **Sponsor** badge in the README, the `sponsor` field in `package.json` (a sponsor link on the marketplace page) and `.github/FUNDING.yml` (the Sponsor button on the GitHub repository).
+- **Dashboard** icons for the tools and for the notifications overview next to accounts and settings.
 - Everything opens in one editor tab with back buttons; the list or grid choice and the filter are remembered, and you are notified when a running action continues in the background.
 
 ### Changed
@@ -25,6 +27,12 @@ All notable changes to **Project Starter: for Appwrite & Github Projects**.
 ### Fixed
 
 - Table, bucket, site and function push and pull no longer stop on interactive prompts (`--all`).
+- `robots.txt`: an existing `Allow: /` no longer overrules the noindex block; `Allow` lines are commented out reversibly while noindex is on.
+- A project created through **Appwrite multi create** gets its endpoint and organisation in `appwrite.config.json`.
+
+### Documentation
+
+- README: new sections for the Tools, the per-project notifications and their overview, the database and storage tabs, domains and noindex, the project root folder and auto add, and a settings table. New and updated screenshots (`tools`, `tools-list`, `notifications`, `project-notifications`, `project-database`, `project-database-tables`, `site-details`, `dashboard`, `dashboard-scan`, `project-details`).
 
 ## 3.2.0 — 2026-12-06
 

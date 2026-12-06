@@ -32,6 +32,7 @@ export const LINKS = {
   website: { label: "code045.nl", href: "https://code045.nl" },
   github: { label: "github.com/WeAreCode045", href: "https://github.com/WeAreCode045" },
   support: { label: "support@code045.nl", href: "mailto:support@code045.nl" },
+  sponsor: { label: "Sponsor", href: "https://github.com/sponsors/WeAreCode045" },
 } as const;
 
 const ICONS = {
@@ -183,7 +184,8 @@ ${scanBlock}<section aria-labelledby="projects-title">
 <dt>Support</dt><dd><a href="${LINKS.support.href}">${LINKS.support.label}</a></dd></dl></section>
 <section class="info review" aria-labelledby="review-title"><h2 id="review-title">Enjoying Project Starter?</h2>
 <p>I would really appreciate it if you left a review and a short comment to let me know you value the extension. Knowing that it is being used keeps me motivated to keep developing it. You can do this from the Extensions view of your editor. Thank you!</p>
-<div class="actions"><button type="button" data-action="review">Leave a review</button></div></section></div>
+<p>Project Starter is completely free to use. The work that goes into it is of course very much appreciated, and a donation is more than welcome.</p>
+<div class="actions"><button type="button" data-action="review">Leave a review</button><button type="button" class="secondary" data-action="sponsor">Sponsor</button></div></section></div>
 </main>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Project Starter</title><style>${CSS}</style></head><body data-view="${escapeAttr(prefs.view)}" data-filter="${escapeAttr(prefs.filter)}">${body}<script nonce="${nonce}">${SCRIPT}</script></body></html>`;
 }

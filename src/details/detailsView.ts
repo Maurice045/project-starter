@@ -143,6 +143,13 @@ button.ghost:hover { background: var(--vscode-toolbar-hoverBackground, var(--vsc
 .env-list .state { color: var(--vscode-descriptionForeground); font-size: 0.75rem; white-space: nowrap; }
 .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .check input { width: auto; margin: 0; }
+.toggle { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
+.toggle input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.toggle .track { position: relative; width: 34px; height: 18px; border-radius: 9px; background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); transition: background 0.15s; }
+.toggle .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--vscode-descriptionForeground); transition: transform 0.15s, background 0.15s; }
+.toggle input:checked + .track { background: var(--vscode-button-background); border-color: var(--vscode-button-background); }
+.toggle input:checked + .track::after { transform: translateX(16px); background: var(--vscode-button-foreground); }
+.toggle input:focus-visible + .track { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .schema-error { display: grid; gap: 8px; padding: 10px 14px; border: 1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)); border-radius: 8px; background: var(--vscode-inputValidation-errorBackground, transparent); }
 .schema-error pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--vscode-editor-font-family, monospace); font-size: 0.85rem; max-height: 240px; overflow: auto; }
 .schema-error button { justify-self: start; }

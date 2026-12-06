@@ -17,6 +17,8 @@ test("the dashboard lists projects with their kind and has the buttons and the i
   assert.match(html, /data-action="add"/);
   assert.match(html, /data-action="settings"/);
   assert.match(html, /data-action="notifications"/);
+  assert.match(html, /data-action="sponsor"/);
+  assert.match(html, /completely free to use/);
   assert.match(html, /data-view="list"/);
   assert.match(html, /data-view="grid"/);
   assert.match(html, /data-git="1" data-appwrite="1"/);
