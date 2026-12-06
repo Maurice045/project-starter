@@ -183,6 +183,8 @@ The extension can keep an eye on the projects in your list and notify you. It is
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `projectCreator.alerts.config.enabled` | off | Checks whether `appwrite.config.json` is still aligned with the Appwrite project |
+| `projectCreator.alerts.config.mode` | notify | **notify**: you get a notification and review the differences yourself to align. **auto**: the config is aligned automatically |
+| `projectCreator.alerts.config.autoDirection` | pullAppwriteToLocal | Only for mode auto: **pushLocalToAppwrite** or **pullAppwriteToLocal**. Pushing never deletes resources that exist only in Appwrite and skips Git-linked sites and functions; those are reported by notification instead |
 | `projectCreator.alerts.config.intervalMinutes` | 60 | Minutes between two config checks (at least 5) |
 | `projectCreator.alerts.git.enabled` | off | Fetches the Git remote and checks for new commits |
 | `projectCreator.alerts.git.intervalMinutes` | 15 | Minutes between two Git checks (at least 5) |

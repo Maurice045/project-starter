@@ -2,6 +2,12 @@
 
 All notable changes to **Project Starter: for Appwrite & Github Projects**.
 
+## 3.2.0 — 2026-12-06
+
+### Added
+
+- **Config alert mode.** The config alert has two modes in the settings: **notify** (a notification, then review the differences and align manually) and **auto** (align automatically, with the choice to always push the local config to Appwrite or always pull the Appwrite configuration to local). Automatic pushing never deletes resources that exist only in Appwrite and skips Git-linked sites and functions; those still raise the notification.
+
 ## 3.1.0 — 2026-12-06
 
 ### Added

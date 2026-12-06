@@ -1,6 +1,7 @@
 import path from "node:path";
 import * as vscode from "vscode";
-import { loadAlignState } from "../details/alignPanel.js";
+import { applyAlignState, loadAlignState } from "../details/alignPanel.js";
+import type { AlignAction, AlignDiff } from "../services/alignDiff.js";
 import { checkGitBehind, diffSignature, intervalMs, pullFastForward } from "../services/changeCheck.js";
 import { formatCommandError } from "../services/errors.js";
 import { detectKinds } from "../services/projectScan.js";
@@ -124,8 +125,12 @@ export class ChangeMonitor implements vscode.Disposable {
     if (!hasConfig) {
       return 0;
     }
-    const { diffs } = await loadAlignState(project.path);
+    const state = await loadAlignState(project.path);
+    let diffs = state.diffs;
     const key = `config:${project.path}`;
+    if (diffs.length > 0 && this.configMode() === "auto") {
+      diffs = await this.autoAlign(project, state, diffs);
+    }
     const signature = diffSignature(diffs);
     if (!signature) {
       await this.remember(key, "");
@@ -144,6 +149,38 @@ export class ChangeMonitor implements vscode.Disposable {
       }
     });
     return 1;
+  }
+
+  private configMode(): "notify" | "auto" {
+    return vscode.workspace.getConfiguration("projectCreator.alerts.config").get<string>("mode", "notify") === "auto" ? "auto" : "notify";
+  }
+
+  /** Aligns automatically in the configured direction. Returns the differences that still need a manual review. */
+  private async autoAlign(
+    project: { name: string; path: string },
+    state: Awaited<ReturnType<typeof loadAlignState>>,
+    diffs: AlignDiff[],
+  ): Promise<AlignDiff[]> {
+    const pull = vscode.workspace.getConfiguration("projectCreator.alerts.config").get<string>("autoDirection", "pullAppwriteToLocal") !== "pushLocalToAppwrite";
+    // Pushing never deletes Appwrite resources on its own, and Git-linked sites and functions deploy through Git.
+    const eligible = pull ? diffs : diffs.filter((diff) => diff.presence !== "remote-only" && !diff.appwriteBlocked);
+    const remaining = diffs.filter((diff) => !eligible.includes(diff));
+    if (eligible.length === 0) {
+      return remaining;
+    }
+    const action: AlignAction = pull ? "config" : "appwrite";
+    const choices: Record<string, AlignAction> = Object.fromEntries(eligible.map((diff) => [diff.id, action]));
+    try {
+      await applyAlignState(project.path, { ...state, diffs: eligible }, choices);
+      void vscode.window.showInformationMessage(
+        `${project.name}: ${eligible.length} difference${eligible.length === 1 ? "" : "s"} aligned automatically (${pull ? "Appwrite pulled to local" : "local pushed to Appwrite"}).`,
+      );
+      return remaining;
+    } catch (error) {
+      this.output.appendLine(`[alerts:config] ${project.name}: auto align failed: ${formatCommandError(error)}`);
+      void vscode.window.showErrorMessage(`${project.name}: automatic align failed: ${formatCommandError(error)}`);
+      return diffs;
+    }
   }
 
   private async checkGit(project: { name: string; path: string }, checkedRoots: Set<string>, force: boolean): Promise<number> {
