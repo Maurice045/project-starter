@@ -2,6 +2,12 @@
 
 All notable changes to **Project Starter: for Appwrite & Github Projects**.
 
+## 3.1.0 — 2026-12-06
+
+### Added
+
+- **Window awareness.** When the editor opens a folder that is in your project list, a notification says **This project**. In the sidebar and on the dashboard, the open project is labelled **this project** and a project that is open in another editor window is labelled **project opened in another window**. **Run project** shows the same notice before opening a project that is already open elsewhere. Windows share their open folders through a small file in the extension's storage; a closed window drops out after about 12 seconds.
+
 ## 3.0.0 — 2026-12-06
 
 ### Added
